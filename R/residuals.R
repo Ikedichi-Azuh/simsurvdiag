@@ -55,7 +55,7 @@ simulate_residuals <- function(fit, nrand = 20, nsim = 199, refit = TRUE, id = N
   if (nsim < 1) refit <- FALSE
   resp <- sd_response(fit)
   dat <- sd_data(fit)
-  idv <- resolve_id(id, dat, nrow(resp))
+  idv <- resolve_id(id, dat, nrow(resp), resp)
 
   rows <- residual_core(fit, dat, resp)
   sub <- aggregate_subjects(rows, resp, idv)
