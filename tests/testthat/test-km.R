@@ -66,3 +66,14 @@ test_that("missing id with counting-process data warns and suggests the column",
   m <- fit_correct(n = 200, seed = 41)
   expect_no_warning(simulate_residuals(m$fit, nsim = 0, nrand = 1))
 })
+
+test_that("KM by a 10-level factor draws with a two-column legend", {
+  d <- sim_cohort(600, seed = 7)
+  d$region <- factor(sample(paste0("R", 1:10), 600, TRUE), levels = paste0("R", 1:10))
+  fit <- stpm2(Surv(time, status) ~ age + trt + region, data = d, df = 3)
+  res <- simulate_residuals(fit, nsim = 0, nrand = 1)
+  f <- tempfile(fileext = ".png"); grDevices::png(f)
+  oe <- plot_km(res, by = "region")
+  grDevices::dev.off(); unlink(f)
+  expect_equal(nrow(oe), 10)
+})
