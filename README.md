@@ -1,0 +1,61 @@
+# simsurvdiag
+
+Simulation-based residual diagnostics for censored time-to-event models.
+Version 1 covers Royston–Parmar flexible parametric models fitted with
+`rstpm2::stpm2()` and `rstpm2::pstpm2()`. All model access goes through four
+generics (`sd_predict()`, `sd_simulate()`, `sd_refit()`, `sd_response()`), so
+other model classes can be added later.
+
+## Idea
+
+Each subject gets a randomized survival probability residual: `u = F(t)` for
+an event, and a uniform draw from `(F(c), 1)` for a subject censored at `c`.
+Under a correctly specified model with independent censoring, `u` is exactly
+uniform, whatever the covariates. Tests are calibrated by a parametric
+bootstrap: data are simulated from the fitted model, the model is refitted,
+and the same statistic is recomputed.
+
+## Usage
+
+```r
+library(rstpm2)
+library(simsurvdiag)
+
+data(heart, package = "survival")
+fit <- stpm2(Surv(start, stop, event) ~ age + year + surgery + transplant,
+             data = heart, df = 3)
+
+# id is needed when subjects have several rows (time-varying covariates)
+res <- simulate_residuals(fit, id = "id")
+
+plot(res)               # KM vs model, KM by group (Simon-Makuch if time-varying), Cox-Snell
+test_uniformity(res)    # diagnostic 1
+test_distribution(res)  # diagnostic 2
+test_outliers(res)      # diagnostic 3
+```
+
+`plot(res)` picks its page from the model. With categorical covariates it
+draws the overall Kaplan–Meier with the model curve, Kaplan–Meier by each
+group, and the Cox–Snell plot. Without them it draws the overall
+Kaplan–Meier with the model curve, the Cox–Snell plot, a Cox–Snell histogram
+against the Exp(1) density, and residuals against fitted values.
+
+## Status
+
+| Diagnostic | Status |
+| --- | --- |
+| 1. Residual uniformity | done (`test_uniformity()`) |
+| 2. Residual distribution | done (`test_distribution()`) |
+| 3. Outlier detection | done (`test_outliers()`) |
+| KM / Simon–Makuch / Cox–Snell plots | done (`plot()`, `plot_km()`) |
+| 4–5, 16. Calibration and C-index | planned |
+| 6–9, 15. Model structure and influence | planned |
+| 10–14. Frailty and dependence | planned |
+
+## Installation
+
+Needs R >= 4.1 and rstpm2. From a local clone:
+
+```r
+remotes::install_local("simsurvdiag")
+```

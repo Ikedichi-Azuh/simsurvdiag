@@ -1,5 +1,5 @@
-Package: survdiag
-Title: Simulation-Based Residual Diagnostics for Flexible Parametric Survival Models
+Package: simsurvdiag
+Title: Simulation-Based Residual Diagnostics for Censored Survival Models
 Version: 0.0.0.9000
 Authors@R: person("Iyke", "", role = c("aut", "cre"), email = "maintainer@example.org")
 Description: Diagnostics for censored time-to-event models fitted with

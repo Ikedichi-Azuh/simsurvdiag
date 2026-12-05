@@ -63,13 +63,13 @@ test_that("simulation and refit produce a parametric bootstrap null", {
 test_that("censoring draws respect entry times and the observed range", {
   resp <- data.frame(t0 = 0, time = c(1, 2, 3, 4, 5), status = c(0, 1, 0, 1, 0))
   set.seed(8)
-  cc <- survdiag:::draw_censoring(resp, 1000, t0 = 2.5)
+  cc <- simsurvdiag:::draw_censoring(resp, 1000, t0 = 2.5)
   expect_true(all(cc > 2.5))
   expect_true(all(cc <= 5))
 })
 
 test_that("Cauchy combination behaves", {
-  expect_equal(survdiag:::cauchy_combine(rep(0.3, 4)), 0.3, tolerance = 1e-8)
-  expect_lt(survdiag:::cauchy_combine(c(1e-6, 0.5)), 1e-4)
-  expect_true(is.na(survdiag:::cauchy_combine(numeric())))
+  expect_equal(simsurvdiag:::cauchy_combine(rep(0.3, 4)), 0.3, tolerance = 1e-8)
+  expect_lt(simsurvdiag:::cauchy_combine(c(1e-6, 0.5)), 1e-4)
+  expect_true(is.na(simsurvdiag:::cauchy_combine(numeric())))
 })
