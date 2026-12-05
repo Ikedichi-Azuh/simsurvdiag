@@ -1,7 +1,10 @@
 ## Subject-level aggregation and path simulation for counting-process data.
 
-resolve_id <- function(id, dat, n) {
-  if (is.null(id)) return(seq_len(n))
+resolve_id <- function(id, dat, n, resp = NULL) {
+  if (is.null(id)) {
+    if (!is.null(resp)) warn_missing_id(dat, resp)
+    return(seq_len(n))
+  }
   if (is.character(id) && length(id) == 1) {
     if (!id %in% names(dat)) stop("`id` column '", id, "' is not in the fitting data.", call. = FALSE)
     id <- dat[[id]]
@@ -110,4 +113,27 @@ simulate_paths <- function(fit, dat, resp, idv, grid, C) {
   attr(nd, "sd_rows") <- rows
   list(data = nd, response = response, id = idv[rows],
        sub_time = obs, sub_status = st)
+}
+
+## With Surv(start, stop, event) data and no id, rows are treated as separate
+## subjects. Warn when rows visibly chain together (a row starts exactly where
+## another row stops) or an id-like column has repeated values; plain left
+## truncation with one row per subject stays silent.
+warn_missing_id <- function(dat, resp) {
+  if (!any(resp$t0 > 0)) return(invisible())
+  chained <- sum(resp$t0 > 0 & resp$t0 %in% resp$time)
+  cand <- names(dat)[tolower(names(dat)) %in% c("id", "subject", "subjid", "patient", "pid", "patid")]
+  cand <- cand[vapply(cand, function(v) anyDuplicated(dat[[v]]) > 0, logical(1))]
+  ## one row per subject with left truncation needs no id: stay quiet
+  if (chained == 0 && !length(cand)) return(invisible())
+  msg <- paste0(
+    "The fit uses delayed entry (Surv(start, stop, event)) but no `id` was given, ",
+    "so each row is treated as a separate subject. ",
+    if (chained > 0) sprintf("%d row(s) start exactly where another row stops, which suggests several rows per subject (time-varying covariates). ", chained) else "",
+    "Residuals and tests then assume rows are independent, and plot_km() cannot tell ",
+    "which grouping variables change within a subject. ",
+    "Pass `id =` to simulate_residuals()",
+    if (length(cand)) sprintf(" (for example id = \"%s\")", cand[1]) else "",
+    " to get one residual per subject.")
+  warning(msg, call. = FALSE)
 }

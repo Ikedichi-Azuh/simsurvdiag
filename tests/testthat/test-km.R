@@ -56,3 +56,13 @@ test_that("model band agrees with rstpm2's meansurv interval", {
   ms <- predict(fit, newdata = nd, type = "meansurv", se.fit = TRUE)
   expect_equal(c(b$lower[k], b$upper[k]), c(ms$lower, ms$upper), tolerance = 0.03)
 })
+
+test_that("missing id with counting-process data warns and suggests the column", {
+  data(heart, package = "survival")
+  fit <- stpm2(Surv(start, stop, event) ~ age + surgery + transplant, data = heart, df = 3)
+  expect_warning(simulate_residuals(fit, nsim = 0, nrand = 1), "id = \"id\"")
+  expect_warning(simulate_residuals(fit, nsim = 0, nrand = 1), "start exactly where another row stops")
+  expect_no_warning(simulate_residuals(fit, id = "id", nsim = 0, nrand = 1))
+  m <- fit_correct(n = 200, seed = 41)
+  expect_no_warning(simulate_residuals(m$fit, nsim = 0, nrand = 1))
+})
