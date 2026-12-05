@@ -2,8 +2,8 @@
 #'
 #' Draws, in this order:
 #'
-#' 1. `"km"`: overall Kaplan-Meier estimate (no covariates) against the
-#'    model's expected survival ([plot_km()]).
+#' 1. `"km"`: overall Kaplan-Meier estimate (no covariates) with its shaded
+#'    95% band ([plot_km()]; `model = TRUE` there overlays the fitted curve).
 #' 2. `"km_groups"`: Kaplan-Meier curve with shaded 95% band for each group,
 #'    one panel per variable in `by` (default: every categorical covariate in
 #'    the model). Time-varying groups use Simon-Makuch risk sets.

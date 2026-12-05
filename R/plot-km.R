@@ -27,12 +27,12 @@
 #'   values are treated as categorical.
 #' @param ci Draw shaded 95% Kaplan-Meier confidence bands.
 #' @param model Overlay the model's expected curve and observed/expected
-#'   events. Default: only on the overall panel; group panels show each
-#'   group's Kaplan-Meier curve with its band.
+#'   events. Off by default: panels show the Kaplan-Meier curve with its
+#'   band only.
 #' @param ... Passed to [graphics::plot()].
 #' @return Invisibly, a data frame of observed and expected events by group.
 #' @export
-plot_km <- function(res, by = NULL, max_levels = 5, ci = TRUE, model = is.null(by), ...) {
+plot_km <- function(res, by = NULL, max_levels = 5, ci = TRUE, model = FALSE, ...) {
   stopifnot(inherits(res, "survres"))
   dat <- res$data
   resp <- res$row_response
@@ -47,7 +47,7 @@ plot_km <- function(res, by = NULL, max_levels = 5, ci = TRUE, model = is.null(b
   lev <- levels(g)
   cols <- if (length(lev) == 1) "black" else grDevices::hcl.colors(max(3, length(lev)), "Dark 3")[seq_along(lev)]
   kms <- if (length(lev) == 1) list(km) else lapply(seq_along(lev), function(k) km[k])
-  main <- if (is.null(by)) "Overall: Kaplan-Meier vs model" else
+  main <- if (is.null(by)) { if (model) "Overall: Kaplan-Meier vs model" else "Overall Kaplan-Meier" } else
     sprintf("%s by %s%s", if (tv) "Simon-Makuch" else "Kaplan-Meier", by,
             if (tv) " (time-varying groups)" else "")
   graphics::plot(NA, xlim = c(0, max(resp$time)), ylim = c(0, 1), xlab = "Time",
@@ -69,7 +69,7 @@ plot_km <- function(res, by = NULL, max_levels = 5, ci = TRUE, model = is.null(b
                    oe$observed, oe$expected, format.pval(oe$p.value, digits = 2))
     graphics::legend("topright", legend = c(leg, "solid: KM   dashed: model"), col = c(cols, NA),
                      lwd = c(rep(2, length(lev)), NA), bty = "n", cex = 0.8)
-  } else {
+  } else if (!is.null(by)) {
     graphics::legend("topright", legend = paste(by, "=", lev), col = cols, lwd = 2, bty = "n", cex = 0.85)
   }
   invisible(oe)
