@@ -67,23 +67,29 @@ mc_p <- function(obs, null) (1 + sum(null >= obs, na.rm = TRUE)) / (1 + sum(is.f
 test_uniformity <- function(res) {
   stopifnot(inherits(res, "survres"))
   n <- nrow(res$u)
-  obs <- apply(res$u, 2, gof_stats)
-  null <- if (!is.null(res$usim) && ncol(res$usim) > 0) {
-    t(apply(res$usim, 2, gof_stats))
-  } else null_gof(n)
-  pv <- vapply(1:3, function(k) vapply(obs[k, ], mc_p, numeric(1), null = null[, k]), numeric(ncol(obs)))
-  pv <- matrix(pv, ncol = 3)
-  p_each <- apply(pv, 2, cauchy_combine)
-  tab <- data.frame(test = c("Kolmogorov-Smirnov", "Cramer-von Mises", "Anderson-Darling"),
-                    statistic = rowMeans(obs), p.value = p_each)
+  labels <- c("Kolmogorov-Smirnov", "Cramer-von Mises", "Anderson-Darling")
+  if (has_refit_null(res)) {
+    obs <- obs_avg_stat(res, gof_stats)
+    null <- null_avg_stat(res, gof_stats)
+    p_each <- vapply(1:3, function(k) mc_p(obs[k], null[, k]), numeric(1))
+    stat <- obs
+  } else {
+    obs <- apply(res$u, 2, gof_stats)
+    null <- null_gof(n)
+    pv <- matrix(vapply(1:3, function(k) vapply(obs[k, ], mc_p, numeric(1), null = null[, k]),
+                        numeric(ncol(obs))), ncol = 3)
+    p_each <- apply(pv, 2, cauchy_combine)
+    stat <- rowMeans(obs)
+  }
+  tab <- data.frame(test = labels, statistic = stat, p.value = p_each)
   new_sd_test("Residual uniformity (diagnostic 1)", tab, cauchy_combine(p_each),
               details = list(note = null_note(res)))
 }
 
 null_note <- function(res) {
-  if (!is.null(res$usim) && ncol(res$usim) > 0)
-    sprintf("Null distribution: %d refitted simulations (parametric bootstrap).", ncol(res$usim))
-  else "Null distribution: known-parameter U(0,1); conservative because parameters were estimated."
+  if (has_refit_null(res))
+    sprintf("Null distribution: %d refitted simulations (parametric bootstrap).", ncol(res$sim$Fsim))
+  else "Null distribution: known-parameter U(0,1), conservative because parameters were estimated. Use nsim > 0 with refit = TRUE for exact-size tests."
 }
 
 #' Test the shape of the residual distribution (diagnostic 2)
@@ -103,24 +109,33 @@ test_distribution <- function(res) {
   stopifnot(inherits(res, "survres"))
   r <- res$r
   n <- nrow(r)
-  v <- apply(r, 2, stats::var)
-  if (!is.null(res$usim) && ncol(res$usim) > 0) {
-    vnull <- apply(stats::qnorm(pmin(pmax(res$usim, 1e-12), 1 - 1e-12)), 2, stats::var)
-    pdisp <- vapply(v, function(o) 2 * min(mc_p(o, vnull), mc_p(-o, -vnull)), numeric(1))
+  rows <- list()
+  if (has_refit_null(res)) {
+    f <- function(u) {
+      z <- stats::qnorm(u)
+      c(var = stats::var(z), sw = if (length(z) <= 5000) unname(stats::shapiro.test(z)$statistic) else NA)
+    }
+    obs <- obs_avg_stat(res, f)
+    null <- null_avg_stat(res, f)
+    pdisp <- min(1, 2 * min(mc_p(obs[1], null[, 1]), mc_p(-obs[1], -null[, 1])))
+    rows[[1]] <- data.frame(test = "Dispersion (var of r = 1)", statistic = obs[1], p.value = pdisp)
+    if (is.finite(obs[2]))
+      rows[[2]] <- data.frame(test = "Shapiro-Wilk normality", statistic = obs[2],
+                              p.value = mc_p(-obs[2], -null[, 2]))
   } else {
+    v <- apply(r, 2, stats::var)
     pdisp <- vapply(v, function(o) {
       q <- (n - 1) * o
-      2 * min(stats::pchisq(q, n - 1), stats::pchisq(q, n - 1, lower.tail = FALSE))
+      min(1, 2 * min(stats::pchisq(q, n - 1), stats::pchisq(q, n - 1, lower.tail = FALSE)))
     }, numeric(1))
-  }
-  pdisp <- pmin(pdisp, 1)
-  rows <- list(data.frame(test = "Dispersion (var of r = 1)", statistic = mean(v),
-                          p.value = cauchy_combine(pdisp)))
-  if (n >= 3 && n <= 5000) {
-    psw <- apply(r, 2, function(x) stats::shapiro.test(x)$p.value)
-    wsw <- apply(r, 2, function(x) unname(stats::shapiro.test(x)$statistic))
-    rows[[2]] <- data.frame(test = "Shapiro-Wilk normality", statistic = mean(wsw),
-                            p.value = cauchy_combine(psw))
+    rows[[1]] <- data.frame(test = "Dispersion (var of r = 1)", statistic = mean(v),
+                            p.value = cauchy_combine(pdisp))
+    if (n >= 3 && n <= 5000) {
+      sw <- apply(r, 2, stats::shapiro.test)
+      rows[[2]] <- data.frame(test = "Shapiro-Wilk normality",
+                              statistic = mean(vapply(sw, function(x) unname(x$statistic), numeric(1))),
+                              p.value = cauchy_combine(vapply(sw, function(x) x$p.value, numeric(1))))
+    }
   }
   if (requireNamespace("quantreg", quietly = TRUE)) {
     for (tau in c(0.25, 0.5, 0.75)) {

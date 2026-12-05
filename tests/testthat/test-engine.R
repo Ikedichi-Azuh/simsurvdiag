@@ -1,6 +1,6 @@
 test_that("residuals are uniform under a correctly specified model", {
   m <- fit_correct(seed = 11)
-  res <- simulate_residuals(m$fit, nrand = 5, seed = 1)
+  res <- simulate_residuals(m$fit, nrand = 5, nsim = 0, seed = 1)
   expect_s3_class(res, "survres")
   expect_equal(dim(res$u), c(600, 5))
   expect_true(all(res$u > 0 & res$u < 1))
@@ -10,7 +10,7 @@ test_that("residuals are uniform under a correctly specified model", {
 
 test_that("event residuals are deterministic and censored ones vary", {
   m <- fit_correct(seed = 12)
-  res <- simulate_residuals(m$fit, nrand = 3, seed = 2)
+  res <- simulate_residuals(m$fit, nrand = 3, nsim = 0, seed = 2)
   ev <- res$response$status == 1
   expect_equal(res$u[ev, 1], res$u[ev, 3])
   expect_false(isTRUE(all.equal(res$u[!ev, 1], res$u[!ev, 3])))
@@ -19,7 +19,7 @@ test_that("event residuals are deterministic and censored ones vary", {
 
 test_that("classical residuals agree with each other", {
   m <- fit_correct(seed = 13)
-  res <- simulate_residuals(m$fit, nrand = 1, seed = 3)
+  res <- simulate_residuals(m$fit, nrand = 1, nsim = 0, seed = 3)
   expect_equal(res$martingale, res$response$status - res$coxsnell)
   expect_equal(sign(res$deviance), sign(res$martingale))
   expect_equal(residuals(res, "coxsnell"), -log(1 - res$Fc))
@@ -43,7 +43,7 @@ test_that("delayed entry is handled", {
   fit <- stpm2(Surv(t0, time, status) ~ age + trt, data = d, df = 3)
   resp <- sd_response(fit)
   expect_equal(resp$t0, d$t0)
-  res <- simulate_residuals(fit, nrand = 3, seed = 5)
+  res <- simulate_residuals(fit, nrand = 3, nsim = 0, seed = 5)
   expect_true(all(res$u > 0 & res$u < 1))
   set.seed(6)
   Ts <- sd_simulate(fit, nsim = 2, newdata = d, t0 = d$t0)
@@ -55,8 +55,8 @@ test_that("simulation and refit produce a parametric bootstrap null", {
   res <- simulate_residuals(m$fit, nrand = 2, nsim = 5, refit = TRUE, seed = 7)
   expect_equal(dim(res$sim$time), c(300, 5))
   expect_true(all(res$sim$status %in% c(0, 1)))
-  expect_equal(nrow(res$usim), 300)
-  expect_gte(ncol(res$usim), 4)
+  expect_equal(nrow(res$sim$Fsim), 300)
+  expect_gte(ncol(res$sim$Fsim), 4)
   expect_match(test_uniformity(res)$details$note, "refitted")
 })
 
