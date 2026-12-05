@@ -56,7 +56,7 @@ fit <- stpm2(Surv(start, stop, event) ~ age + year + surgery + transplant, data 
 plot(simulate_residuals(fit, id = "id"))
 ```
 
-![Diagnostic page for the heart data with group variables](man/figures/heart-groups.png)
+<img src="man/figures/heart-groups.png" width="620" alt="Diagnostic page for the heart data with group variables">
 
 **Without group variables.** Overall Kaplan–Meier against the model, Cox–Snell
 plot, Cox–Snell histogram against the Exp(1) density, and randomized residuals
@@ -67,7 +67,7 @@ fit <- stpm2(Surv(start, stop, event) ~ age + year, data = heart, df = 3)
 plot(simulate_residuals(fit, id = "id"))
 ```
 
-![Diagnostic page for the heart data without group variables](man/figures/heart-no-groups.png)
+<img src="man/figures/heart-no-groups.png" width="620" alt="Diagnostic page for the heart data without group variables">
 
 **Calibration of a misspecified model.** Simulated data with a non-proportional
 treatment effect and a quadratic age effect, fitted with linear age and

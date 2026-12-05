@@ -10,14 +10,14 @@ data(heart, package = "survival")
 ## 1. heart with group variables
 fit_g <- stpm2(Surv(start, stop, event) ~ age + year + surgery + transplant, data = heart, df = 3)
 res_g <- simulate_residuals(fit_g, id = "id", nsim = 0)
-png("man/figures/heart-groups.png", 1100, 850, res = 110)
+png("man/figures/heart-groups.png", 900, 700, res = 95)
 plot(res_g)
 dev.off()
 
 ## 2. heart without group variables
 fit_n <- stpm2(Surv(start, stop, event) ~ age + year, data = heart, df = 3)
 res_n <- simulate_residuals(fit_n, id = "id", nsim = 0)
-png("man/figures/heart-no-groups.png", 1100, 850, res = 110)
+png("man/figures/heart-no-groups.png", 900, 700, res = 95)
 plot(res_n)
 dev.off()
 
