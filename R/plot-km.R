@@ -75,14 +75,13 @@ plot_km <- function(res, by = NULL, max_levels = 5, ci = TRUE, model = is.null(b
   if (model) {
     leg <- sprintf("%sO/E %d/%.1f, p = %s", if (length(lev) > 1) paste0(lev, ": ") else "",
                    oe$observed, oe$expected, format.pval(oe$p.value, digits = 2))
-    graphics::legend("topright", legend = c("Kaplan-Meier, 95% CI", "Model, 95% CI", leg),
-                     col = c(cols[1], mcol[1], rep(NA, length(leg))), lty = c(1, 2, rep(NA, length(leg))),
-                     lwd = c(2, 2, rep(NA, length(leg))),
-                     fill = c(grDevices::adjustcolor(cols[1], 0.18), grDevices::adjustcolor(mcol[1], 0.22),
-                              rep(NA, length(leg))),
-                     border = NA, bty = "n", cex = 0.8)
+    compact_legend(c("Kaplan-Meier, 95% CI", "Model, 95% CI", leg),
+                   col = c(cols[1], mcol[1], rep(NA, length(leg))), lty = c(1, 2, rep(NA, length(leg))),
+                   lwd = c(2, 2, rep(NA, length(leg))),
+                   fill = c(grDevices::adjustcolor(cols[1], 0.18), grDevices::adjustcolor(mcol[1], 0.22),
+                            rep(NA, length(leg))))
   } else if (!is.null(by)) {
-    graphics::legend("topright", legend = paste(by, "=", lev), col = cols, lwd = 2, bty = "n", cex = 0.85)
+    compact_legend(paste(by, "=", lev), col = cols, lwd = 2, lty = 1)
   }
   invisible(oe)
 }
@@ -197,4 +196,14 @@ expected_band <- function(res, g, npts = 120, level = 0.95) {
   base$lower[ok] <- exp(-exp(eta0[ok] + z * se[ok]))
   base$upper[ok] <- exp(-exp(eta0[ok] - z * se[ok]))
   base
+}
+
+## Tight legend: small line spacing and text, split into columns when there
+## are many entries so a 10-level factor still fits inside the panel.
+compact_legend <- function(legend, ..., max_rows = 6, cex = 0.75) {
+  n <- length(legend)
+  ncol <- if (n > max_rows) ceiling(n / max_rows) else 1
+  graphics::legend("topright", legend = legend, ..., ncol = ncol, bty = "n", cex = cex,
+                   y.intersp = 0.85, x.intersp = 0.5, seg.len = 1.5, inset = c(0.01, 0.01),
+                   border = NA, text.width = NULL)
 }
