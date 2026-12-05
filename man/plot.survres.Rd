@@ -59,7 +59,5 @@ event time. Smoothed 0.25, 0.5 and 0.75 quantile curves should follow the
 dashed lines at their N(0, 1) targets. Raw Cox-Snell or martingale
 residuals against fitted values are skewed and pulled down by censoring,
 so they show patterns even for a correct model.
-\item \code{"qq"}, \code{"hist"}: uniform QQ plot with 95\% envelope and histogram of the
-randomized residuals.
 }
 }

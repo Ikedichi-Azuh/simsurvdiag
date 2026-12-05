@@ -35,8 +35,6 @@
 #'   dashed lines at their N(0, 1) targets. Raw Cox-Snell or martingale
 #'   residuals against fitted values are skewed and pulled down by censoring,
 #'   so they show patterns even for a correct model.
-#' * `"qq"`, `"hist"`: uniform QQ plot with 95% envelope and histogram of the
-#'   randomized residuals.
 #'
 #' @param x A `survres` object.
 #' @param which Panels to draw, by name. `NULL` picks the default page above.
@@ -47,7 +45,7 @@
 #' @param ... Passed to the panel plotting calls.
 #' @export
 plot.survres <- function(x, which = NULL, by = NULL, covariate = NULL, ask = FALSE, ...) {
-  all_plots <- c("km", "km_groups", "coxsnell", "cs_hist", "residuals", "qq", "hist")
+  all_plots <- c("km", "km_groups", "coxsnell", "cs_hist", "residuals")
   if (is.null(by)) by <- default_groups(x)
   if (is.null(which)) {
     which <- if (length(by)) c("km", "km_groups", "coxsnell") else c("km", "coxsnell", "cs_hist", "residuals")
@@ -68,9 +66,7 @@ plot.survres <- function(x, which = NULL, by = NULL, covariate = NULL, ask = FAL
       km = plot_km(x, ...),
       coxsnell = plot_coxsnell(x, ...),
       cs_hist = plot_cs_hist(x, ...),
-      residuals = plot_resid_vs(x, covariate = covariate, ...),
-      qq = plot_qq_uniform(x, ...),
-      hist = plot_hist_uniform(x, ...))
+      residuals = plot_resid_vs(x, covariate = covariate, ...))
   }
   invisible(x)
 }
@@ -97,34 +93,6 @@ plot_cs_hist <- function(x, ...) {
   compact_legend(c("Events", "Censored (+ Exp(1) draw)", "Exp(1) density"),
                  fill = c("grey55", "grey85", NA), col = c(NA, NA, "#1f6fb4"),
                  lwd = c(NA, NA, 2), lty = c(NA, NA, 1))
-}
-
-plot_qq_uniform <- function(x, ...) {
-  u <- sort(x$u[, 1])
-  n <- length(u)
-  i <- seq_len(n)
-  e <- (i - 0.5) / n
-  lo <- stats::qbeta(0.025, i, n - i + 1)
-  hi <- stats::qbeta(0.975, i, n - i + 1)
-  p <- test_uniformity(x)$p.value
-  graphics::plot(e, u, type = "n", xlab = "Expected uniform quantile", ylab = "Residual u",
-                 main = sprintf("Uniform QQ (p = %s)", format.pval(p, digits = 2)), ...)
-  graphics::polygon(c(e, rev(e)), c(lo, rev(hi)), col = grDevices::adjustcolor("grey70", 0.5), border = NA)
-  graphics::abline(0, 1, col = "grey40")
-  out <- u < lo | u > hi
-  graphics::points(e, u, pch = 16, cex = 0.5, col = ifelse(out, "firebrick", "black"))
-}
-
-plot_hist_uniform <- function(x, bins = 10, ...) {
-  u <- x$u[, 1]
-  n <- length(u)
-  h <- graphics::hist(u, breaks = seq(0, 1, length.out = bins + 1), plot = FALSE)
-  lo <- stats::qbinom(0.025, n, 1 / bins)
-  hi <- stats::qbinom(0.975, n, 1 / bins)
-  graphics::plot(h, main = "Residual histogram", xlab = "Residual u", col = "grey85", border = "white",
-                 ylim = c(0, max(h$counts, hi) * 1.05), ...)
-  graphics::rect(0, lo, 1, hi, col = grDevices::adjustcolor("steelblue", 0.15), border = NA)
-  graphics::abline(h = n / bins, col = "steelblue", lty = 2)
 }
 
 plot_resid_vs <- function(x, covariate = NULL, ...) {
