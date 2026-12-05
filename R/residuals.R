@@ -1,0 +1,181 @@
+#' Simulate residuals for a fitted survival model
+#'
+#' Computes randomized survival probability residuals (the censored-data form
+#' of the Dunn-Smyth randomized quantile residual) and, optionally, data sets
+#' simulated from the fitted model for simulation-calibrated tests.
+#'
+#' For subject \eqn{i} with entry time \eqn{t_{0i}}, observed time \eqn{t_i}
+#' and event indicator \eqn{d_i}, let \eqn{F_i = 1 - S(t_i)/S(t_{0i})}. Events
+#' get \eqn{u_i = F_i}; censored subjects get
+#' \eqn{u_i = F_i + V_i (1 - F_i)} with \eqn{V_i \sim U(0, 1)}. Under a correct
+#' model with independent censoring, \eqn{u_i \sim U(0, 1)}. Because censored
+#' residuals are random, they are drawn `nrand` times and every test combines
+#' its p-values over draws with the Cauchy combination rule.
+#'
+#' For frailty fits the marginal (frailty-integrated) survival is used, so the
+#' residuals are marginally uniform; within-cluster dependence is assessed by
+#' the dependence diagnostics.
+#'
+#' @param fit A fitted model with [adapters] methods (currently `stpm2` and
+#'   `pstpm2` from rstpm2).
+#' @param nrand Number of randomizations of the censored residuals.
+#' @param nsim Number of data sets simulated from the fitted model. Needed for
+#'   `refit = TRUE` and for simulation envelopes; 0 skips simulation.
+#' @param refit If `TRUE`, refit the model to every simulated data set and
+#'   store its residuals. Tests then use these as their null distribution
+#'   (parametric bootstrap), which removes the conservativeness caused by
+#'   estimated parameters.
+#' @param censoring How simulated data are censored: `"km"` draws censoring
+#'   times from the reverse Kaplan-Meier estimate of the censoring
+#'   distribution; `"none"` leaves simulated times uncensored.
+#' @param parallel If `TRUE` and the future.apply package is installed, refits
+#'   run with [future.apply::future_lapply()] under the user's `future::plan()`.
+#' @param seed Optional random seed.
+#' @return An object of class `survres`.
+#' @export
+#' @examples
+#' \donttest{
+#' library(rstpm2)
+#' fit <- stpm2(Surv(rectime, censrec == 1) ~ hormon, data = brcancer, df = 3)
+#' res <- simulate_residuals(fit)
+#' res
+#' plot(res)
+#' }
+simulate_residuals <- function(fit, nrand = 20, nsim = 0, refit = FALSE,
+                               censoring = c("km", "none"), parallel = FALSE,
+                               seed = NULL) {
+  censoring <- match.arg(censoring)
+  if (!is.null(seed)) set.seed(seed)
+  if (refit && nsim < 1) stop("`refit = TRUE` needs `nsim` >= 1.", call. = FALSE)
+  resp <- sd_response(fit)
+  dat <- sd_data(fit)
+  n <- nrow(resp)
+
+  base <- residual_core(fit, dat, resp)
+  u <- randomize_u(base$Fc, resp$status, nrand)
+
+  sim <- NULL
+  usim <- NULL
+  nfail <- 0L
+  if (nsim > 0) {
+    Tsim <- sd_simulate(fit, nsim = nsim, newdata = dat, t0 = resp$t0)
+    Csim <- if (censoring == "km") {
+      ## censoring times drawn conditional on exceeding each subject's entry
+      matrix(draw_censoring(resp, n * nsim, t0 = rep(resp$t0, nsim)), n, nsim)
+    } else matrix(Inf, n, nsim)
+    sim <- list(time = pmin(Tsim, Csim), status = (Tsim <= Csim) * 1)
+    dim(sim$time) <- dim(sim$status) <- c(n, nsim)
+    if (refit) {
+      one <- function(s) {
+        r <- data.frame(t0 = resp$t0, time = sim$time[, s], status = sim$status[, s])
+        nf <- sd_refit(fit, r)
+        if (is.null(nf)) return(rep(NA_real_, n))
+        core <- tryCatch(residual_core(nf, dat, r), error = function(e) NULL)
+        if (is.null(core)) return(rep(NA_real_, n))
+        randomize_u(core$Fc, r$status, 1)[, 1]
+      }
+      lst <- if (parallel && requireNamespace("future.apply", quietly = TRUE)) {
+        future.apply::future_lapply(seq_len(nsim), one, future.seed = TRUE)
+      } else lapply(seq_len(nsim), one)
+      usim <- do.call(cbind, lst)
+      ok <- colSums(is.na(usim)) == 0
+      nfail <- sum(!ok)
+      if (nfail > 0) warning(nfail, " of ", nsim, " refits failed and were dropped.", call. = FALSE)
+      usim <- usim[, ok, drop = FALSE]
+    }
+  }
+
+  structure(list(
+    fit = fit, data = dat, response = resp,
+    u = u, r = stats::qnorm(u),
+    coxsnell = base$cs, martingale = base$mart, deviance = base$dev,
+    Fc = base$Fc, risk = base$risk,
+    sim = sim, usim = usim, refit = refit, nrand = nrand, nsim = nsim,
+    nfail = nfail, censoring = censoring
+  ), class = "survres")
+}
+
+## Deterministic residual quantities shared by observed and refitted fits.
+residual_core <- function(fit, dat, resp) {
+  St <- sd_predict(fit, dat, times = resp$time, type = "surv", marginal = TRUE)
+  S0 <- ifelse(resp$t0 > 0, sd_predict(fit, dat, times = resp$t0, type = "surv", marginal = TRUE), 1)
+  Sc <- pmin(pmax(St / S0, 1e-300), 1)
+  cs <- -log(Sc)
+  mart <- resp$status - cs
+  dev <- sign(mart) * sqrt(-2 * (mart + ifelse(resp$status == 1, log(pmax(resp$status - mart, 1e-300)), 0)))
+  tmed <- stats::median(resp$time[resp$status == 1])
+  if (!is.finite(tmed)) tmed <- stats::median(resp$time)
+  Hm <- sd_predict(fit, dat, times = rep(tmed, nrow(dat)), type = "cumhaz")
+  list(Fc = 1 - Sc, cs = cs, mart = mart, dev = dev, risk = log(pmax(Hm, 1e-300)))
+}
+
+randomize_u <- function(Fc, status, nrand) {
+  n <- length(Fc)
+  u <- matrix(Fc, n, nrand)
+  cens <- status == 0
+  if (any(cens)) {
+    v <- matrix(stats::runif(sum(cens) * nrand), sum(cens), nrand)
+    u[cens, ] <- Fc[cens] + v * (1 - Fc[cens])
+  }
+  pmin(pmax(u, 1e-12), 1 - 1e-12)
+}
+
+## Draw censoring times from the reverse Kaplan-Meier estimate, conditional on
+## exceeding t0. Mass beyond the last observed time goes to the largest
+## follow-up time (administrative end of study).
+draw_censoring <- function(resp, m, t0 = 0) {
+  km <- survival::survfit(survival::Surv(resp$time, 1 - resp$status) ~ 1)
+  tt <- km$time
+  G <- km$surv
+  tmax <- max(resp$time)
+  t0 <- rep_len(t0, m)
+  G0 <- ifelse(t0 > 0, stats::stepfun(tt, c(1, G))(t0), 1)
+  target <- stats::runif(m) * G0
+  ## smallest t with G(t) <= target
+  j <- findInterval(-target, -G, left.open = TRUE) + 1L
+  j[j > length(G)] <- NA_integer_
+  out <- ifelse(is.na(j), tmax, tt[pmax(j, 1)])
+  pmax(out, t0 + 1e-8)
+}
+
+#' @export
+print.survres <- function(x, ...) {
+  resp <- x$response
+  cat("Simulated residuals for a", class(x$fit)[1], "fit\n")
+  cat(sprintf("  %d subjects, %d events (%.0f%% censored)\n", nrow(resp), sum(resp$status),
+              100 * mean(resp$status == 0)))
+  cat(sprintf("  %d randomizations of censored residuals\n", x$nrand))
+  if (x$nsim > 0)
+    cat(sprintf("  %d simulated data sets (%s censoring)%s\n", x$nsim, x$censoring,
+                if (x$refit) sprintf(", refitted (%d failed)", x$nfail) else ""))
+  cat("Use plot() for residual plots and diagnose() or test_*() for tests.\n")
+  invisible(x)
+}
+
+#' Extract residuals from a survres object
+#'
+#' @param object A `survres` object.
+#' @param type Residual type. `"uniform"` and `"normal"` return the first
+#'   randomization unless `all = TRUE`.
+#' @param all Return all randomizations as a matrix.
+#' @param ... Unused.
+#' @export
+residuals.survres <- function(object, type = c("uniform", "normal", "coxsnell", "martingale", "deviance"),
+                              all = FALSE, ...) {
+  type <- match.arg(type)
+  switch(type,
+         uniform = if (all) object$u else object$u[, 1],
+         normal = if (all) object$r else object$r[, 1],
+         coxsnell = object$coxsnell,
+         martingale = object$martingale,
+         deviance = object$deviance)
+}
+
+## Cauchy combination of possibly dependent p-values (Liu and Xie 2020).
+cauchy_combine <- function(p) {
+  p <- p[is.finite(p)]
+  if (!length(p)) return(NA_real_)
+  p <- pmin(pmax(p, 1e-15), 0.999)
+  t <- mean(tan((0.5 - p) * pi))
+  0.5 - atan(t) / pi
+}

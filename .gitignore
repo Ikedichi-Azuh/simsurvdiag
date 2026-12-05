@@ -1,0 +1,5 @@
+.Rproj.user
+.Rhistory
+*.tar.gz
+survdiag.Rcheck/
+inst/doc
