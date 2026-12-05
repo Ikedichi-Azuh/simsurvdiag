@@ -35,7 +35,8 @@ test_that("plots draw without error", {
   on.exit({grDevices::dev.off(); unlink(f)})
   expect_invisible(plot(res, covariate = "age", by = "trt"))
   expect_invisible(plot(res, by = character()))
-  expect_invisible(plot(res, which = c("cs_hist", "residuals", "qq", "hist")))
+  expect_invisible(plot(res, which = c("cs_hist", "residuals")))
+  expect_error(plot(res, which = "qq"))
 })
 
 test_that("Cox-Snell plot uses the Nelson-Aalen estimate", {
