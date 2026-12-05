@@ -9,6 +9,7 @@ simulate_residuals(
   nrand = 20,
   nsim = 199,
   refit = TRUE,
+  id = NULL,
   censoring = c("km", "none"),
   parallel = FALSE,
   seed = NULL
@@ -27,6 +28,13 @@ simulate_residuals(
 store its residuals. Tests then use these as their null distribution
 (parametric bootstrap), which removes the conservativeness caused by
 estimated parameters.}
+
+\item{id}{Subject identifier for counting-process data (several rows per
+subject, as with time-varying covariates in \code{Surv(start, stop, event)}):
+a vector or the name of a column of the fitting data. Residuals are then
+computed per subject by summing cumulative hazard over the subject's
+rows, and simulation follows each subject's observed covariate path,
+carrying the last row forward after the end of follow-up.}
 
 \item{censoring}{How simulated data are censored: \code{"km"} draws censoring
 times from the reverse Kaplan-Meier estimate of the censoring

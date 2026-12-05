@@ -30,6 +30,12 @@
 #'   distribution; `"none"` leaves simulated times uncensored.
 #' @param parallel If `TRUE` and the future.apply package is installed, refits
 #'   run with [future.apply::future_lapply()] under the user's `future::plan()`.
+#' @param id Subject identifier for counting-process data (several rows per
+#'   subject, as with time-varying covariates in `Surv(start, stop, event)`):
+#'   a vector or the name of a column of the fitting data. Residuals are then
+#'   computed per subject by summing cumulative hazard over the subject's
+#'   rows, and simulation follows each subject's observed covariate path,
+#'   carrying the last row forward after the end of follow-up.
 #' @param seed Optional random seed.
 #' @return An object of class `survres`.
 #' @export
@@ -41,7 +47,7 @@
 #' res
 #' plot(res)
 #' }
-simulate_residuals <- function(fit, nrand = 20, nsim = 199, refit = TRUE,
+simulate_residuals <- function(fit, nrand = 20, nsim = 199, refit = TRUE, id = NULL,
                                censoring = c("km", "none"), parallel = FALSE,
                                seed = NULL) {
   censoring <- match.arg(censoring)
@@ -49,29 +55,32 @@ simulate_residuals <- function(fit, nrand = 20, nsim = 199, refit = TRUE,
   if (nsim < 1) refit <- FALSE
   resp <- sd_response(fit)
   dat <- sd_data(fit)
-  n <- nrow(resp)
+  idv <- resolve_id(id, dat, nrow(resp))
 
-  base <- residual_core(fit, dat, resp)
-  u <- randomize_u(base$Fc, resp$status, nrand)
+  rows <- residual_core(fit, dat, resp)
+  sub <- aggregate_subjects(rows, resp, idv)
+  u <- randomize_u(sub$Fc, sub$response$status, nrand)
 
   sim <- NULL
   nfail <- 0L
   if (nsim > 0) {
-    Tsim <- sd_simulate(fit, nsim = nsim, newdata = dat, t0 = resp$t0)
-    Csim <- if (censoring == "km") {
-      ## censoring times drawn conditional on exceeding each subject's entry
-      matrix(draw_censoring(resp, n * nsim, t0 = rep(resp$t0, nsim)), n, nsim)
-    } else matrix(Inf, n, nsim)
-    sim <- list(time = pmin(Tsim, Csim), status = (Tsim <= Csim) * 1)
-    dim(sim$time) <- dim(sim$status) <- c(n, nsim)
+    grid <- logH_grid(fit, dat, resp)
+    Csub <- if (censoring == "km") {
+      matrix(draw_censoring(sub$response, nrow(sub$response) * nsim,
+                            t0 = rep(sub$response$t0, nsim)), ncol = nsim)
+    } else matrix(Inf, nrow(sub$response), nsim)
+    sims <- lapply(seq_len(nsim), function(s)
+      simulate_paths(fit, dat, resp, idv, grid, Csub[, s]))
+    sim <- list(time = vapply(sims, function(x) x$sub_time, numeric(nrow(sub$response))),
+                status = vapply(sims, function(x) x$sub_status, numeric(nrow(sub$response))))
     if (refit) {
       one <- function(s) {
-        r <- data.frame(t0 = resp$t0, time = sim$time[, s], status = sim$status[, s])
-        nf <- sd_refit(fit, r)
-        if (is.null(nf)) return(rep(NA_real_, n))
-        core <- tryCatch(residual_core(nf, dat, r), error = function(e) NULL)
-        if (is.null(core)) return(rep(NA_real_, n))
-        core$Fc
+        x <- sims[[s]]
+        nf <- sd_refit(fit, x$response, data = x$data)
+        if (is.null(nf)) return(rep(NA_real_, nrow(sub$response)))
+        core <- tryCatch(residual_core(nf, x$data, x$response), error = function(e) NULL)
+        if (is.null(core)) return(rep(NA_real_, nrow(sub$response)))
+        aggregate_subjects(core, x$response, x$id)$Fc
       }
       lst <- if (parallel && requireNamespace("future.apply", quietly = TRUE)) {
         future.apply::future_lapply(seq_len(nsim), one, future.seed = TRUE)
@@ -80,19 +89,19 @@ simulate_residuals <- function(fit, nrand = 20, nsim = 199, refit = TRUE,
       ok <- colSums(is.na(Fsim)) == 0
       nfail <- sum(!ok)
       if (nfail > 0) warning(nfail, " of ", nsim, " refits failed and were dropped.", call. = FALSE)
-      Fsim <- Fsim[, ok, drop = FALSE]
-      sim$Fsim <- Fsim
+      sim$Fsim <- Fsim[, ok, drop = FALSE]
       sim$Fstatus <- sim$status[, ok, drop = FALSE]
     }
   }
 
   structure(list(
-    fit = fit, data = dat, response = resp,
+    fit = fit, data = dat, row_response = resp, id = idv,
+    response = sub$response, first_row = sub$first_row,
     u = u, r = stats::qnorm(u),
-    coxsnell = base$cs, martingale = base$mart, deviance = base$dev,
-    Fc = base$Fc, risk = base$risk,
-    sim = sim, refit = refit, rseed = sample.int(.Machine$integer.max, 1), nrand = nrand, nsim = nsim,
-    nfail = nfail, censoring = censoring
+    coxsnell = sub$cs, martingale = sub$mart, deviance = sub$dev,
+    Fc = sub$Fc, risk = sub$risk,
+    sim = sim, refit = refit, rseed = sample.int(.Machine$integer.max, 1),
+    nrand = nrand, nsim = nsim, nfail = nfail, censoring = censoring
   ), class = "survres")
 }
 

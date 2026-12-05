@@ -33,5 +33,5 @@ test_that("plots draw without error", {
   res <- simulate_residuals(m$fit, nrand = 2, nsim = 0, seed = 4)
   f <- tempfile(fileext = ".png"); grDevices::png(f)
   on.exit({grDevices::dev.off(); unlink(f)})
-  expect_invisible(plot(res, covariate = "age"))
+  expect_invisible(plot(res, covariate = "age", by = "trt"))
 })

@@ -2,29 +2,49 @@
 % Please edit documentation in R/plot.R
 \name{plot.survres}
 \alias{plot.survres}
-\title{Residual plots for a survres object}
+\title{Diagnostic plots for a survres object}
 \usage{
-\method{plot}{survres}(x, which = 1:4, covariate = NULL, ...)
+\method{plot}{survres}(
+  x,
+  which = c("km", "km_groups", "coxsnell", "qq", "hist", "residuals"),
+  by = NULL,
+  covariate = NULL,
+  ask = FALSE,
+  ...
+)
 }
 \arguments{
 \item{x}{A \code{survres} object.}
 
-\item{which}{Panels to draw.}
+\item{which}{Plots to draw, by name or number.}
+
+\item{by}{Grouping variables for \code{"km_groups"}.}
 
 \item{covariate}{Optional numeric vector, or the name of a column of the
-fitting data, to use instead of the risk score on panel 3.}
+fitting data, to use instead of the risk score in \code{"residuals"}.}
+
+\item{ask}{Pause between pages when drawing on screen.}
 
 \item{...}{Passed to the panel plotting calls.}
 }
 \description{
+Draws, in this order:
+}
+\details{
 \enumerate{
-\item Uniform QQ plot of the randomized residuals with a 95\% pointwise
-envelope (order statistics of U(0, 1) are Beta(i, n - i + 1)).
-\item Histogram of residuals with the expected count and a 95\% binomial band.
-\item Normal-scale residuals against the risk score, with the 0.25, 0.5 and
-0.75 quantile lines (quantreg if installed, otherwise binned quantiles)
-and their targets as dashed lines.
-\item Cox-Snell plot: Nelson-Aalen cumulative hazard of the Cox-Snell
+\item \code{"km"}: overall Kaplan-Meier estimate (no covariates) against the
+model's expected survival (\code{\link[=plot_km]{plot_km()}}).
+\item \code{"km_groups"}: the same by group, one panel per variable in \code{by}
+(default: every categorical covariate in the model). Time-varying
+groups use Simon-Makuch risk sets.
+\item \code{"coxsnell"}: Nelson-Aalen cumulative hazard of the Cox-Snell
 residuals against the line of identity.
+\item \code{"qq"}: uniform QQ plot of the randomized residuals with a 95\%
+pointwise envelope (order statistics of U(0, 1) are Beta(i, n - i + 1)).
+\item \code{"hist"}: residual histogram with the expected count and a 95\%
+binomial band.
+\item \code{"residuals"}: normal-scale residuals against the risk score (or
+\code{covariate}), with smoothed 0.25, 0.5 and 0.75 quantile curves and their
+targets as dashed lines.
 }
 }
