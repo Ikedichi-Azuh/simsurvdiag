@@ -4,7 +4,7 @@
 \alias{plot_km}
 \title{Kaplan-Meier curves against the fitted model}
 \usage{
-plot_km(res, by = NULL, max_levels = 5, ci = TRUE, ...)
+plot_km(res, by = NULL, max_levels = 5, ci = TRUE, model = is.null(by), ...)
 }
 \arguments{
 \item{res}{A \code{survres} object from \code{\link[=simulate_residuals]{simulate_residuals()}}.}
@@ -16,7 +16,11 @@ cut at their tertiles.}
 \item{max_levels}{Numeric variables with at most this many distinct
 values are treated as categorical.}
 
-\item{ci}{Draw 95\% Kaplan-Meier confidence bands.}
+\item{ci}{Draw shaded 95\% Kaplan-Meier confidence bands.}
+
+\item{model}{Overlay the model's expected curve and observed/expected
+events. Default: only on the overall panel; group panels show each
+group's Kaplan-Meier curve with its band.}
 
 \item{...}{Passed to \code{\link[graphics:plot.default]{graphics::plot()}}.}
 }
