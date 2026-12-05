@@ -97,8 +97,7 @@ plot(calibrate_survival(simulate_residuals(fit)))
 
 ## Installation
 
-Needs R >= 4.1 and rstpm2. The repository is private, so installing needs a
-GitHub token with access to it (for example via `gitcreds::gitcreds_set()`):
+Needs R >= 4.1 and rstpm2.
 
 ```r
 remotes::install_github("Ikedichi-Azuh/simsurvdiag")
