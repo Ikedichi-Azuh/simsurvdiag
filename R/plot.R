@@ -7,8 +7,12 @@
 #' 2. `"km_groups"`: Kaplan-Meier curve with shaded 95% band for each group,
 #'    one panel per variable in `by` (default: every categorical covariate in
 #'    the model). Time-varying groups use Simon-Makuch risk sets.
-#' 3. `"coxsnell"`: Nelson-Aalen cumulative hazard of the Cox-Snell
-#'    residuals against the line of identity.
+#' 3. `"coxsnell"`: Cox-Snell residuals \eqn{r_i = \hat H(t_i | x_i) -
+#'    \hat H(t_{0i} | x_i)} (summed over a subject's rows when `id` is given;
+#'    marginal over the frailty for frailty fits). Under a correct model they
+#'    behave as a censored Exp(1) sample, so their Nelson-Aalen cumulative
+#'    hazard, plotted against r with censoring indicators carried over, should
+#'    follow the line of identity.
 #' 4. `"qq"`: uniform QQ plot of the randomized residuals with a 95%
 #'    pointwise envelope (order statistics of U(0, 1) are Beta(i, n - i + 1)).
 #' 5. `"hist"`: residual histogram with the expected count and a 95%
@@ -119,10 +123,10 @@ quantile_lines <- function(z, r, taus) {
 plot_coxsnell <- function(x, ...) {
   cs <- x$coxsnell
   d <- x$response$status
-  na <- survival::survfit(survival::Surv(cs, d) ~ 1)
-  H <- -log(na$surv)
-  lim <- c(0, max(c(na$time, H[is.finite(H)])))
-  graphics::plot(na$time, H, type = "s", xlim = lim, ylim = lim, xlab = "Cox-Snell residual",
-                 ylab = "Cumulative hazard of residuals", main = "Cox-Snell plot", ...)
+  km <- survival::survfit(survival::Surv(cs, d) ~ 1)
+  H <- cumsum(km$n.event / km$n.risk)   # Nelson-Aalen estimate
+  lim <- c(0, max(c(km$time, H)))
+  graphics::plot(c(0, km$time), c(0, H), type = "s", xlim = lim, ylim = lim, xlab = "Cox-Snell residual",
+                 ylab = "Nelson-Aalen cumulative hazard", main = "Cox-Snell plot", ...)
   graphics::abline(0, 1, col = "grey40", lty = 2)
 }

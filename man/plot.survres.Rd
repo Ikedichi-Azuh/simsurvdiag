@@ -37,8 +37,12 @@ Draws, in this order:
 \item \code{"km_groups"}: Kaplan-Meier curve with shaded 95\% band for each group,
 one panel per variable in \code{by} (default: every categorical covariate in
 the model). Time-varying groups use Simon-Makuch risk sets.
-\item \code{"coxsnell"}: Nelson-Aalen cumulative hazard of the Cox-Snell
-residuals against the line of identity.
+\item \code{"coxsnell"}: Cox-Snell residuals \eqn{r_i = \hat H(t_i | x_i) -
+   \hat H(t_{0i} | x_i)} (summed over a subject's rows when \code{id} is given;
+marginal over the frailty for frailty fits). Under a correct model they
+behave as a censored Exp(1) sample, so their Nelson-Aalen cumulative
+hazard, plotted against r with censoring indicators carried over, should
+follow the line of identity.
 \item \code{"qq"}: uniform QQ plot of the randomized residuals with a 95\%
 pointwise envelope (order statistics of U(0, 1) are Beta(i, n - i + 1)).
 \item \code{"hist"}: residual histogram with the expected count and a 95\%
