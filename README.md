@@ -43,6 +43,44 @@ group, and the Cox–Snell plot. Without them it draws the overall
 Kaplan–Meier with the model curve, the Cox–Snell plot, a Cox–Snell histogram
 against the Exp(1) density, and residuals against fitted values.
 
+## Examples
+
+Figures are produced by [`data-raw/make-figures.R`](data-raw/make-figures.R).
+
+**With group variables.** Overall Kaplan–Meier against the model, Kaplan–Meier
+by each group (Simon–Makuch for transplant, which changes during follow-up),
+and the Cox–Snell plot:
+
+```r
+fit <- stpm2(Surv(start, stop, event) ~ age + year + surgery + transplant, data = heart, df = 3)
+plot(simulate_residuals(fit, id = "id"))
+```
+
+![Diagnostic page for the heart data with group variables](man/figures/heart-groups.png)
+
+**Without group variables.** Overall Kaplan–Meier against the model, Cox–Snell
+plot, Cox–Snell histogram against the Exp(1) density, and randomized residuals
+against fitted values:
+
+```r
+fit <- stpm2(Surv(start, stop, event) ~ age + year, data = heart, df = 3)
+plot(simulate_residuals(fit, id = "id"))
+```
+
+![Diagnostic page for the heart data without group variables](man/figures/heart-no-groups.png)
+
+**Calibration of a misspecified model.** Simulated data with a non-proportional
+treatment effect and a quadratic age effect, fitted with linear age and
+proportional hazards:
+
+```r
+d <- sim_cohort(1000, beta_age2 = 0.5, delta_trt = -0.6, seed = 2)
+fit <- stpm2(Surv(time, status) ~ age + trt, data = d, df = 3)
+plot(calibrate_survival(simulate_residuals(fit)))
+```
+
+![Calibration curves at three horizons for a misspecified model](man/figures/calibration.png)
+
 ## Status
 
 | Diagnostic | Status |

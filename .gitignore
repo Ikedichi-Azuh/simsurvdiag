@@ -3,3 +3,4 @@
 *.tar.gz
 simsurvdiag.Rcheck/
 inst/doc
+Rplots.pdf
