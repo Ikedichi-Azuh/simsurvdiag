@@ -27,12 +27,13 @@
 #'   values are treated as categorical.
 #' @param ci Draw shaded 95% Kaplan-Meier confidence bands.
 #' @param model Overlay the model's expected curve and observed/expected
-#'   events. Off by default: panels show the Kaplan-Meier curve with its
-#'   band only.
+#'   events. Default: on for the overall panel (it shows how well the model
+#'   reproduces the observed survival), off for group panels, which show each
+#'   group's Kaplan-Meier curve with its band only.
 #' @param ... Passed to [graphics::plot()].
 #' @return Invisibly, a data frame of observed and expected events by group.
 #' @export
-plot_km <- function(res, by = NULL, max_levels = 5, ci = TRUE, model = FALSE, ...) {
+plot_km <- function(res, by = NULL, max_levels = 5, ci = TRUE, model = is.null(by), ...) {
   stopifnot(inherits(res, "survres"))
   dat <- res$data
   resp <- res$row_response

@@ -4,7 +4,7 @@
 \alias{plot_km}
 \title{Kaplan-Meier curves against the fitted model}
 \usage{
-plot_km(res, by = NULL, max_levels = 5, ci = TRUE, model = FALSE, ...)
+plot_km(res, by = NULL, max_levels = 5, ci = TRUE, model = is.null(by), ...)
 }
 \arguments{
 \item{res}{A \code{survres} object from \code{\link[=simulate_residuals]{simulate_residuals()}}.}
@@ -19,8 +19,9 @@ values are treated as categorical.}
 \item{ci}{Draw shaded 95\% Kaplan-Meier confidence bands.}
 
 \item{model}{Overlay the model's expected curve and observed/expected
-events. Off by default: panels show the Kaplan-Meier curve with its
-band only.}
+events. Default: on for the overall panel (it shows how well the model
+reproduces the observed survival), off for group panels, which show each
+group's Kaplan-Meier curve with its band only.}
 
 \item{...}{Passed to \code{\link[graphics:plot.default]{graphics::plot()}}.}
 }
