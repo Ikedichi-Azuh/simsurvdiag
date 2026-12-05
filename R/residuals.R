@@ -41,12 +41,12 @@
 #' res
 #' plot(res)
 #' }
-simulate_residuals <- function(fit, nrand = 20, nsim = 0, refit = FALSE,
+simulate_residuals <- function(fit, nrand = 20, nsim = 199, refit = TRUE,
                                censoring = c("km", "none"), parallel = FALSE,
                                seed = NULL) {
   censoring <- match.arg(censoring)
   if (!is.null(seed)) set.seed(seed)
-  if (refit && nsim < 1) stop("`refit = TRUE` needs `nsim` >= 1.", call. = FALSE)
+  if (nsim < 1) refit <- FALSE
   resp <- sd_response(fit)
   dat <- sd_data(fit)
   n <- nrow(resp)
@@ -55,7 +55,6 @@ simulate_residuals <- function(fit, nrand = 20, nsim = 0, refit = FALSE,
   u <- randomize_u(base$Fc, resp$status, nrand)
 
   sim <- NULL
-  usim <- NULL
   nfail <- 0L
   if (nsim > 0) {
     Tsim <- sd_simulate(fit, nsim = nsim, newdata = dat, t0 = resp$t0)
@@ -72,16 +71,18 @@ simulate_residuals <- function(fit, nrand = 20, nsim = 0, refit = FALSE,
         if (is.null(nf)) return(rep(NA_real_, n))
         core <- tryCatch(residual_core(nf, dat, r), error = function(e) NULL)
         if (is.null(core)) return(rep(NA_real_, n))
-        randomize_u(core$Fc, r$status, 1)[, 1]
+        core$Fc
       }
       lst <- if (parallel && requireNamespace("future.apply", quietly = TRUE)) {
         future.apply::future_lapply(seq_len(nsim), one, future.seed = TRUE)
-      } else lapply(seq_len(nsim), one)
-      usim <- do.call(cbind, lst)
-      ok <- colSums(is.na(usim)) == 0
+      } else quiet_lapply(seq_len(nsim), one)
+      Fsim <- do.call(cbind, lst)
+      ok <- colSums(is.na(Fsim)) == 0
       nfail <- sum(!ok)
       if (nfail > 0) warning(nfail, " of ", nsim, " refits failed and were dropped.", call. = FALSE)
-      usim <- usim[, ok, drop = FALSE]
+      Fsim <- Fsim[, ok, drop = FALSE]
+      sim$Fsim <- Fsim
+      sim$Fstatus <- sim$status[, ok, drop = FALSE]
     }
   }
 
@@ -90,7 +91,7 @@ simulate_residuals <- function(fit, nrand = 20, nsim = 0, refit = FALSE,
     u = u, r = stats::qnorm(u),
     coxsnell = base$cs, martingale = base$mart, deviance = base$dev,
     Fc = base$Fc, risk = base$risk,
-    sim = sim, usim = usim, refit = refit, nrand = nrand, nsim = nsim,
+    sim = sim, refit = refit, rseed = sample.int(.Machine$integer.max, 1), nrand = nrand, nsim = nsim,
     nfail = nfail, censoring = censoring
   ), class = "survres")
 }
@@ -179,3 +180,42 @@ cauchy_combine <- function(p) {
   t <- mean(tan((0.5 - p) * pi))
   0.5 - atan(t) / pi
 }
+
+## lapply that silences the console chatter of failing refits
+quiet_lapply <- function(X, FUN) {
+  op <- options(try.outFile = nullfile())
+  on.exit(options(op))
+  utils::capture.output(out <- suppressMessages(lapply(X, FUN)), type = "output")
+  out
+}
+
+## Evaluate expr with a fixed seed, restoring the caller's RNG state.
+with_seed <- function(seed, expr) {
+  old <- if (exists(".Random.seed", envir = globalenv())) get(".Random.seed", envir = globalenv()) else NULL
+  on.exit({
+    if (is.null(old)) rm(".Random.seed", envir = globalenv()) else assign(".Random.seed", old, envir = globalenv())
+  })
+  set.seed(seed)
+  expr
+}
+
+has_refit_null <- function(res) !is.null(res$sim$Fsim) && ncol(res$sim$Fsim) > 0
+
+## Null distribution of a randomization-averaged statistic from refitted
+## simulations: for each simulated data set, randomize its residuals `nrand`
+## times exactly as for the observed data and average f() over draws.
+## f returns a numeric vector; result is nsim x length(f()).
+null_avg_stat <- function(res, f) {
+  Fs <- res$sim$Fsim
+  st <- res$sim$Fstatus
+  with_seed(res$rseed, {
+    out <- lapply(seq_len(ncol(Fs)), function(s) {
+      u <- randomize_u(Fs[, s], st[, s], res$nrand)
+      rowMeans(matrix(apply(u, 2, f), ncol = res$nrand))
+    })
+  })
+  do.call(rbind, out)
+}
+
+## Observed randomization-averaged statistic
+obs_avg_stat <- function(res, f) rowMeans(matrix(apply(res$u, 2, f), ncol = res$nrand))

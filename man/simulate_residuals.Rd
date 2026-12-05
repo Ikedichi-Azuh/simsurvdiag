@@ -7,8 +7,8 @@
 simulate_residuals(
   fit,
   nrand = 20,
-  nsim = 0,
-  refit = FALSE,
+  nsim = 199,
+  refit = TRUE,
   censoring = c("km", "none"),
   parallel = FALSE,
   seed = NULL
