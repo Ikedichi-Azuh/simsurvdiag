@@ -16,7 +16,8 @@ cut at their tertiles.}
 \item{max_levels}{Numeric variables with at most this many distinct
 values are treated as categorical.}
 
-\item{ci}{Draw shaded 95\% Kaplan-Meier confidence bands.}
+\item{ci}{Draw shaded 95\% bands: Kaplan-Meier (Greenwood) and, when
+\code{model = TRUE}, a delta-method band for the model curve.}
 
 \item{model}{Overlay the model's expected curve and observed/expected
 events. Default: on for the overall panel (it shows how well the model

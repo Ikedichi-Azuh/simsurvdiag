@@ -25,7 +25,8 @@
 #'   cut at their tertiles.
 #' @param max_levels Numeric variables with at most this many distinct
 #'   values are treated as categorical.
-#' @param ci Draw shaded 95% Kaplan-Meier confidence bands.
+#' @param ci Draw shaded 95% bands: Kaplan-Meier (Greenwood) and, when
+#'   `model = TRUE`, a delta-method band for the model curve.
 #' @param model Overlay the model's expected curve and observed/expected
 #'   events. Default: on for the overall panel (it shows how well the model
 #'   reproduces the observed survival), off for group panels, which show each
@@ -43,7 +44,7 @@ plot_km <- function(res, by = NULL, max_levels = 5, ci = TRUE, model = is.null(b
   km <- if (delayed) {
     survival::survfit(survival::Surv(resp$t0, resp$time, resp$status) ~ g)
   } else survival::survfit(survival::Surv(resp$time, resp$status) ~ g)
-  ex <- if (model) expected_curve(res, g) else NULL
+  ex <- if (model) expected_band(res, g) else NULL
   oe <- observed_expected(res, g)
   lev <- levels(g)
   cols <- if (length(lev) == 1) "black" else grDevices::hcl.colors(max(3, length(lev)), "Dark 3")[seq_along(lev)]
@@ -53,23 +54,33 @@ plot_km <- function(res, by = NULL, max_levels = 5, ci = TRUE, model = is.null(b
             if (tv) " (time-varying groups)" else "")
   graphics::plot(NA, xlim = c(0, max(resp$time)), ylim = c(0, 1), xlab = "Time",
                  ylab = "Survival probability", main = main, ...)
+  mcol <- if (length(lev) == 1) "#1f6fb4" else cols
   for (k in seq_along(lev)) {
     s <- kms[[k]]
     if (ci && !is.null(s$lower)) step_band(c(0, s$time), c(1, s$lower), c(1, s$upper), cols[k])
+    if (model && ci) {
+      e <- ex[ex$group == lev[k] & is.finite(ex$lower), ]
+      graphics::polygon(c(e$time, rev(e$time)), c(e$lower, rev(e$upper)),
+                        col = grDevices::adjustcolor(mcol[k], 0.22), border = NA)
+    }
   }
   for (k in seq_along(lev)) {
     s <- kms[[k]]
     graphics::lines(c(0, s$time), c(1, s$surv), type = "s", col = cols[k], lwd = 2)
     if (model) {
       e <- ex[ex$group == lev[k], ]
-      graphics::lines(e$time, e$surv, col = cols[k], lwd = 2, lty = 2)
+      graphics::lines(e$time, e$surv, col = mcol[k], lwd = 2, lty = 2)
     }
   }
   if (model) {
     leg <- sprintf("%sO/E %d/%.1f, p = %s", if (length(lev) > 1) paste0(lev, ": ") else "",
                    oe$observed, oe$expected, format.pval(oe$p.value, digits = 2))
-    graphics::legend("topright", legend = c(leg, "solid: KM   dashed: model"), col = c(cols, NA),
-                     lwd = c(rep(2, length(lev)), NA), bty = "n", cex = 0.8)
+    graphics::legend("topright", legend = c("Kaplan-Meier, 95% CI", "Model, 95% CI", leg),
+                     col = c(cols[1], mcol[1], rep(NA, length(leg))), lty = c(1, 2, rep(NA, length(leg))),
+                     lwd = c(2, 2, rep(NA, length(leg))),
+                     fill = c(grDevices::adjustcolor(cols[1], 0.18), grDevices::adjustcolor(mcol[1], 0.22),
+                              rep(NA, length(leg))),
+                     border = NA, bty = "n", cex = 0.8)
   } else if (!is.null(by)) {
     graphics::legend("topright", legend = paste(by, "=", lev), col = cols, lwd = 2, bty = "n", cex = 0.85)
   }
@@ -104,11 +115,13 @@ default_groups <- function(res, max_levels = 5) {
 }
 
 ## Model-expected survival by group, risk-set averaged.
-expected_curve <- function(res, g, npts = 300) {
+expected_curve <- function(res, g, npts = 300, fit = res$fit, tt = NULL) {
   resp <- res$row_response
-  grid <- logH_grid(res$fit, res$data, resp)
-  ev <- sort(unique(resp$time[resp$status == 1]))
-  tt <- sort(unique(c(seq(0, max(resp$time), length.out = npts), ev)))
+  grid <- logH_grid(fit, res$data, resp)
+  if (is.null(tt)) {
+    ev <- sort(unique(resp$time[resp$status == 1]))
+    tt <- sort(unique(c(seq(0, max(resp$time), length.out = npts), ev)))
+  }
   out <- lapply(levels(g), function(lv) {
     rows <- which(g == lv)
     Hprev <- grid_H(grid, rows, pmax(resp$t0[rows], 0))
@@ -153,4 +166,35 @@ step_band <- function(x, lo, hi, col) {
   ls <- rep(lo, each = 2)
   hs <- rep(hi, each = 2)
   graphics::polygon(c(xs, rev(xs)), c(ls, rev(hs)), col = grDevices::adjustcolor(col, 0.18), border = NA)
+}
+
+## Expected curve with a pointwise 95% band by the delta method on the
+## log(-log S) scale, using a numerical gradient of the curve with respect to
+## the model parameters and the model's covariance matrix.
+expected_band <- function(res, g, npts = 120, level = 0.95) {
+  fit <- res$fit
+  resp <- res$row_response
+  tt <- seq(0, max(resp$time), length.out = npts)
+  base <- expected_curve(res, g, fit = fit, tt = tt)
+  V <- tryCatch(as.matrix(stats::vcov(fit)), error = function(e) NULL)
+  base$lower <- base$upper <- NA_real_
+  if (is.null(V) || any(!is.finite(V))) return(base)
+  cf <- fit@fullcoef
+  nm <- intersect(colnames(V), names(cf))
+  if (!length(nm)) return(base)
+  link <- function(S) log(-log(pmin(pmax(S, 1e-12), 1 - 1e-12)))
+  eta0 <- link(base$surv)
+  G <- vapply(nm, function(k) {
+    h <- 1e-4 * max(1, abs(cf[[k]]))
+    f1 <- fit
+    f1@fullcoef[k] <- cf[[k]] + h
+    (link(expected_curve(res, g, fit = f1, tt = tt)$surv) - eta0) / h
+  }, numeric(length(eta0)))
+  G <- matrix(G, ncol = length(nm))
+  se <- sqrt(pmax(rowSums((G %*% V[nm, nm, drop = FALSE]) * G), 0))
+  z <- stats::qnorm(1 - (1 - level) / 2)
+  ok <- base$surv < 1 & base$surv > 0
+  base$lower[ok] <- exp(-exp(eta0[ok] + z * se[ok]))
+  base$upper[ok] <- exp(-exp(eta0[ok] - z * se[ok]))
+  base
 }
