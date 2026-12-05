@@ -1,0 +1,37 @@
+test_that("distribution test rejects a badly wrong model", {
+  d <- sim_cohort(800, gamma = 2.5, beta_age = 1.2, seed = 21)
+  # omits age and gives the baseline too little freedom
+  fit <- stpm2(Surv(time, status) ~ trt, data = d, df = 1)
+  res <- simulate_residuals(fit, nrand = 5, seed = 1)
+  expect_lt(test_distribution(res)$p.value, 0.001)
+})
+
+test_that("distribution test returns all components", {
+  m <- fit_correct(seed = 22)
+  res <- simulate_residuals(m$fit, nrand = 3, seed = 2)
+  td <- test_distribution(res)
+  expect_s3_class(td, "sd_test")
+  expect_true("Dispersion (var of r = 1)" %in% td$table$test)
+  expect_gt(td$table$p.value[1], 0.001)
+})
+
+test_that("a planted extreme survivor is flagged as an outlier", {
+  m <- fit_correct(n = 500, seed = 23)
+  d <- m$data
+  i <- which.min(d$age)
+  d$time[i] <- 1e-4; d$status[i] <- 1   # very low-risk subject dying at once
+  d$trt[i] <- 1
+  fit <- stpm2(Surv(time, status) ~ age + trt, data = d, df = 3)
+  res <- simulate_residuals(fit, nrand = 2, seed = 3)
+  to <- test_outliers(res, p_adjust = "none", level = 0.01)
+  expect_equal(to$extra$row[1], i)  # planted point is the most extreme
+  expect_equal(length(to$p_individual), 500)
+})
+
+test_that("plots draw without error", {
+  m <- fit_correct(n = 300, seed = 24)
+  res <- simulate_residuals(m$fit, nrand = 2, seed = 4)
+  f <- tempfile(fileext = ".png"); grDevices::png(f)
+  on.exit({grDevices::dev.off(); unlink(f)})
+  expect_invisible(plot(res, covariate = "age"))
+})

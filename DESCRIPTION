@@ -1,0 +1,33 @@
+Package: survdiag
+Title: Simulation-Based Residual Diagnostics for Flexible Parametric Survival Models
+Version: 0.0.0.9000
+Authors@R: person("Iyke", "", role = c("aut", "cre"), email = "maintainer@example.org")
+Description: Diagnostics for censored time-to-event models fitted with
+    'rstpm2' (Royston-Parmar flexible parametric models and generalized
+    survival models). Residuals are randomized survival probabilities, which
+    are exactly uniform under a correctly specified model with independent
+    censoring, and test statistics are calibrated against data simulated
+    from the fitted model, optionally with refitting (parametric bootstrap).
+    Model access goes through a small set of generics so other survival
+    model classes can be added.
+License: MIT + file LICENSE
+Encoding: UTF-8
+Roxygen: list(markdown = TRUE)
+RoxygenNote: 7.3.1
+Depends: R (>= 4.1.0)
+Imports:
+    methods,
+    stats,
+    graphics,
+    grDevices,
+    splines,
+    survival,
+    rstpm2
+Suggests:
+    testthat (>= 3.0.0),
+    quantreg,
+    future.apply,
+    knitr,
+    rmarkdown
+Config/testthat/edition: 3
+VignetteBuilder: knitr
