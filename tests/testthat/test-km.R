@@ -45,3 +45,14 @@ test_that("expected curve matches KM for a correct model", {
   s_ex <- approx(ex$time, ex$surv, xout = c(2, 5))$y
   expect_lt(max(abs(s_km - s_ex)), 0.04)
 })
+
+test_that("model band agrees with rstpm2's meansurv interval", {
+  d <- sim_cohort(300, seed = 5)
+  fit <- stpm2(Surv(time, status) ~ age + trt, data = d, df = 3)
+  res <- simulate_residuals(fit, nsim = 0, nrand = 1)
+  b <- survdiag:::expected_band(res, factor(rep("All", 300)))
+  k <- which.min(abs(b$time - 5))
+  nd <- d; nd$time <- b$time[k]
+  ms <- predict(fit, newdata = nd, type = "meansurv", se.fit = TRUE)
+  expect_equal(c(b$lower[k], b$upper[k]), c(ms$lower, ms$upper), tolerance = 0.03)
+})
