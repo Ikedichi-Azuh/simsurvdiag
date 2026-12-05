@@ -30,6 +30,7 @@ test_that("plot_km labels time-varying groups as Simon-Makuch and returns O/E", 
   expect_false(survdiag:::varies_within(factor(heart$surgery), heart$id))
   f <- tempfile(fileext = ".png"); grDevices::png(f)
   oe <- plot_km(res, by = "transplant")
+  expect_silent(plot_km(res, by = "transplant", model = TRUE))
   grDevices::dev.off(); unlink(f)
   expect_equal(sum(oe$observed), sum(heart$event))
   expect_equal(oe$ratio, c(1, 1), tolerance = 0.01)  # indicator in model: O = E by score equations

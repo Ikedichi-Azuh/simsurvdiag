@@ -25,11 +25,14 @@
 #'   cut at their tertiles.
 #' @param max_levels Numeric variables with at most this many distinct
 #'   values are treated as categorical.
-#' @param ci Draw 95% Kaplan-Meier confidence bands.
+#' @param ci Draw shaded 95% Kaplan-Meier confidence bands.
+#' @param model Overlay the model's expected curve and observed/expected
+#'   events. Default: only on the overall panel; group panels show each
+#'   group's Kaplan-Meier curve with its band.
 #' @param ... Passed to [graphics::plot()].
 #' @return Invisibly, a data frame of observed and expected events by group.
 #' @export
-plot_km <- function(res, by = NULL, max_levels = 5, ci = TRUE, ...) {
+plot_km <- function(res, by = NULL, max_levels = 5, ci = TRUE, model = is.null(by), ...) {
   stopifnot(inherits(res, "survres"))
   dat <- res$data
   resp <- res$row_response
@@ -39,30 +42,36 @@ plot_km <- function(res, by = NULL, max_levels = 5, ci = TRUE, ...) {
   km <- if (delayed) {
     survival::survfit(survival::Surv(resp$t0, resp$time, resp$status) ~ g)
   } else survival::survfit(survival::Surv(resp$time, resp$status) ~ g)
-  ex <- expected_curve(res, g)
+  ex <- if (model) expected_curve(res, g) else NULL
   oe <- observed_expected(res, g)
   lev <- levels(g)
   cols <- if (length(lev) == 1) "black" else grDevices::hcl.colors(max(3, length(lev)), "Dark 3")[seq_along(lev)]
   kms <- if (length(lev) == 1) list(km) else lapply(seq_along(lev), function(k) km[k])
   main <- if (is.null(by)) "Overall: Kaplan-Meier vs model" else
-    sprintf("%s by %s: %s vs model", if (tv) "Simon-Makuch" else "Kaplan-Meier", by,
-            if (tv) "time-varying groups" else "groups")
+    sprintf("%s by %s%s", if (tv) "Simon-Makuch" else "Kaplan-Meier", by,
+            if (tv) " (time-varying groups)" else "")
   graphics::plot(NA, xlim = c(0, max(resp$time)), ylim = c(0, 1), xlab = "Time",
                  ylab = "Survival probability", main = main, ...)
   for (k in seq_along(lev)) {
     s <- kms[[k]]
-    if (ci && !is.null(s$lower)) {
-      graphics::lines(c(0, s$time), c(1, s$lower), type = "s", col = grDevices::adjustcolor(cols[k], 0.4), lty = 3)
-      graphics::lines(c(0, s$time), c(1, s$upper), type = "s", col = grDevices::adjustcolor(cols[k], 0.4), lty = 3)
-    }
-    graphics::lines(c(0, s$time), c(1, s$surv), type = "s", col = cols[k], lwd = 1.5)
-    e <- ex[ex$group == lev[k], ]
-    graphics::lines(e$time, e$surv, col = cols[k], lwd = 2, lty = 2)
+    if (ci && !is.null(s$lower)) step_band(c(0, s$time), c(1, s$lower), c(1, s$upper), cols[k])
   }
-  leg <- sprintf("%sO/E %d/%.1f, p = %s", if (length(lev) > 1) paste0(lev, ": ") else "",
-                 oe$observed, oe$expected, format.pval(oe$p.value, digits = 2))
-  graphics::legend("topright", legend = c(leg, "solid: KM   dashed: model"), col = c(cols, NA),
-                   lwd = c(rep(2, length(lev)), NA), bty = "n", cex = 0.8)
+  for (k in seq_along(lev)) {
+    s <- kms[[k]]
+    graphics::lines(c(0, s$time), c(1, s$surv), type = "s", col = cols[k], lwd = 2)
+    if (model) {
+      e <- ex[ex$group == lev[k], ]
+      graphics::lines(e$time, e$surv, col = cols[k], lwd = 2, lty = 2)
+    }
+  }
+  if (model) {
+    leg <- sprintf("%sO/E %d/%.1f, p = %s", if (length(lev) > 1) paste0(lev, ": ") else "",
+                   oe$observed, oe$expected, format.pval(oe$p.value, digits = 2))
+    graphics::legend("topright", legend = c(leg, "solid: KM   dashed: model"), col = c(cols, NA),
+                     lwd = c(rep(2, length(lev)), NA), bty = "n", cex = 0.8)
+  } else {
+    graphics::legend("topright", legend = paste(by, "=", lev), col = cols, lwd = 2, bty = "n", cex = 0.85)
+  }
   invisible(oe)
 }
 
@@ -132,4 +141,15 @@ observed_expected <- function(res, g) {
   p <- vapply(seq_along(O), function(k) stats::poisson.test(O[k], E[k])$p.value, numeric(1))
   data.frame(group = levels(g), observed = as.integer(O), expected = as.numeric(E),
              ratio = as.numeric(O / E), p.value = p)
+}
+
+## Shaded band between two step functions sharing the jump times x.
+step_band <- function(x, lo, hi, col) {
+  ok <- is.finite(lo) & is.finite(hi)
+  x <- x[ok]; lo <- lo[ok]; hi <- hi[ok]
+  if (length(x) < 2) return(invisible())
+  xs <- c(rep(x, each = 2)[-1], x[length(x)])
+  ls <- rep(lo, each = 2)
+  hs <- rep(hi, each = 2)
+  graphics::polygon(c(xs, rev(xs)), c(ls, rev(hs)), col = grDevices::adjustcolor(col, 0.18), border = NA)
 }

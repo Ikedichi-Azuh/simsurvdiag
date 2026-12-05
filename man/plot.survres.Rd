@@ -34,9 +34,9 @@ Draws, in this order:
 \enumerate{
 \item \code{"km"}: overall Kaplan-Meier estimate (no covariates) against the
 model's expected survival (\code{\link[=plot_km]{plot_km()}}).
-\item \code{"km_groups"}: the same by group, one panel per variable in \code{by}
-(default: every categorical covariate in the model). Time-varying
-groups use Simon-Makuch risk sets.
+\item \code{"km_groups"}: Kaplan-Meier curve with shaded 95\% band for each group,
+one panel per variable in \code{by} (default: every categorical covariate in
+the model). Time-varying groups use Simon-Makuch risk sets.
 \item \code{"coxsnell"}: Nelson-Aalen cumulative hazard of the Cox-Snell
 residuals against the line of identity.
 \item \code{"qq"}: uniform QQ plot of the randomized residuals with a 95\%
