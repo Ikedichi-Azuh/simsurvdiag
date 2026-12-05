@@ -1,5 +1,5 @@
 .Rproj.user
 .Rhistory
 *.tar.gz
-survdiag.Rcheck/
+simsurvdiag.Rcheck/
 inst/doc

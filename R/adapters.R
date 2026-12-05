@@ -1,6 +1,6 @@
 #' Model adapter generics
 #'
-#' survdiag reads a fitted model only through these four generics. To add a
+#' simsurvdiag reads a fitted model only through these four generics. To add a
 #' new model class, write one method for each.
 #'
 #' * `sd_response()` returns a data frame with columns `t0` (entry time, 0

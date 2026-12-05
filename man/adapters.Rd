@@ -56,7 +56,7 @@ times.
 For \code{sd_data()}, the data frame of subjects used in the fit.
 }
 \description{
-survdiag reads a fitted model only through these four generics. To add a
+simsurvdiag reads a fitted model only through these four generics. To add a
 new model class, write one method for each.
 }
 \details{

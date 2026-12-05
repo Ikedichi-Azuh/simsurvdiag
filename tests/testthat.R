@@ -1,3 +1,3 @@
 library(testthat)
-library(survdiag)
-test_check("survdiag")
+library(simsurvdiag)
+test_check("simsurvdiag")
