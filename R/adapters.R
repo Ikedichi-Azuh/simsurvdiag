@@ -40,6 +40,8 @@ sd_simulate <- function(fit, nsim = 1, newdata = NULL, t0 = NULL, ...) UseMethod
 
 #' @rdname adapters
 #' @param response Data frame with columns `t0`, `time`, `status`.
+#' @param data Optional data frame of covariate rows matching `response`
+#'   (for simulated counting-process data whose rows differ from the fit's).
 #' @export
 sd_refit <- function(fit, response, ...) UseMethod("sd_refit")
 
@@ -177,11 +179,12 @@ invert_rows <- function(fx, x, target) {
 }
 
 #' @export
-sd_refit.stpm2 <- function(fit, response, ...) {
+sd_refit.stpm2 <- function(fit, response, data = NULL, ...) {
   stopifnot_stpm2(fit)
   if (!is.name(fit@timeExpr))
     stop("Refitting needs the time in Surv() to be a plain variable name.", call. = FALSE)
-  d <- sd_data(fit)
+  rows <- if (is.null(data)) seq_len(nrow(response)) else attr(data, "sd_rows")
+  d <- if (is.null(data)) sd_data(fit) else data
   d[[fit@timeVar]] <- response$time
   d[[".sd_status"]] <- response$status
   cl <- fit@Call
@@ -198,7 +201,11 @@ sd_refit.stpm2 <- function(fit, response, ...) {
   cl$formula <- f
   cl$data <- d
   if (!is.null(cl$subset)) cl$subset <- NULL
-  if (isTRUE(fit@frailty)) cl$cluster <- fit@args$cluster
+  if (isTRUE(fit@frailty)) {
+    clus <- fit@args$oldcluster
+    if (is.null(clus)) clus <- fit@args$cluster
+    cl$cluster <- if (is.null(rows)) clus else clus[rows]
+  }
   cl[[1]] <- if (methods::is(fit, "pstpm2")) rstpm2::pstpm2 else rstpm2::stpm2
   newfit <- tryCatch(suppressWarnings(eval(cl, envir = list(), enclos = env)),
                      error = function(e) NULL)

@@ -1,30 +1,52 @@
-#' Residual plots for a survres object
+#' Diagnostic plots for a survres object
 #'
-#' 1. Uniform QQ plot of the randomized residuals with a 95% pointwise
-#'    envelope (order statistics of U(0, 1) are Beta(i, n - i + 1)).
-#' 2. Histogram of residuals with the expected count and a 95% binomial band.
-#' 3. Normal-scale residuals against the risk score, with the 0.25, 0.5 and
-#'    0.75 quantile lines (quantreg if installed, otherwise binned quantiles)
-#'    and their targets as dashed lines.
-#' 4. Cox-Snell plot: Nelson-Aalen cumulative hazard of the Cox-Snell
+#' Draws, in this order:
+#'
+#' 1. `"km"`: overall Kaplan-Meier estimate (no covariates) against the
+#'    model's expected survival ([plot_km()]).
+#' 2. `"km_groups"`: the same by group, one panel per variable in `by`
+#'    (default: every categorical covariate in the model). Time-varying
+#'    groups use Simon-Makuch risk sets.
+#' 3. `"coxsnell"`: Nelson-Aalen cumulative hazard of the Cox-Snell
 #'    residuals against the line of identity.
+#' 4. `"qq"`: uniform QQ plot of the randomized residuals with a 95%
+#'    pointwise envelope (order statistics of U(0, 1) are Beta(i, n - i + 1)).
+#' 5. `"hist"`: residual histogram with the expected count and a 95%
+#'    binomial band.
+#' 6. `"residuals"`: normal-scale residuals against the risk score (or
+#'    `covariate`), with smoothed 0.25, 0.5 and 0.75 quantile curves and their
+#'    targets as dashed lines.
 #'
 #' @param x A `survres` object.
-#' @param which Panels to draw.
+#' @param which Plots to draw, by name or number.
+#' @param by Grouping variables for `"km_groups"`.
 #' @param covariate Optional numeric vector, or the name of a column of the
-#'   fitting data, to use instead of the risk score on panel 3.
+#'   fitting data, to use instead of the risk score in `"residuals"`.
+#' @param ask Pause between pages when drawing on screen.
 #' @param ... Passed to the panel plotting calls.
 #' @export
-plot.survres <- function(x, which = 1:4, covariate = NULL, ...) {
-  if (length(which) > 1) {
-    op <- graphics::par(mfrow = c(ceiling(length(which) / 2), 2), mar = c(4, 4, 2.5, 1))
+plot.survres <- function(x, which = c("km", "km_groups", "coxsnell", "qq", "hist", "residuals"),
+                         by = NULL, covariate = NULL, ask = FALSE, ...) {
+  all_plots <- c("km", "km_groups", "coxsnell", "qq", "hist", "residuals")
+  if (is.numeric(which)) which <- all_plots[which]
+  which <- match.arg(which, all_plots, several.ok = TRUE)
+  if ("km_groups" %in% which && is.null(by)) by <- default_groups(x)
+  panels <- unlist(lapply(which, function(w) if (w == "km_groups") paste0("km_groups:", by) else w))
+  if (length(panels) > 1) {
+    op <- graphics::par(mfrow = c(min(2, ceiling(length(panels) / 2)), 2), mar = c(4, 4, 2.5, 1),
+                        ask = ask && grDevices::dev.interactive())
     on.exit(graphics::par(op))
   }
-  for (w in which) switch(as.character(w),
-    "1" = plot_qq_uniform(x, ...),
-    "2" = plot_hist_uniform(x, ...),
-    "3" = plot_resid_vs(x, covariate = covariate, ...),
-    "4" = plot_coxsnell(x, ...))
+  for (p in panels) {
+    if (startsWith(p, "km_groups:")) {
+      plot_km(x, by = sub("km_groups:", "", p, fixed = TRUE), ...)
+    } else switch(p,
+      km = plot_km(x, ...),
+      coxsnell = plot_coxsnell(x, ...),
+      qq = plot_qq_uniform(x, ...),
+      hist = plot_hist_uniform(x, ...),
+      residuals = plot_resid_vs(x, covariate = covariate, ...))
+  }
   invisible(x)
 }
 
@@ -61,7 +83,7 @@ plot_resid_vs <- function(x, covariate = NULL, ...) {
   if (is.null(covariate)) {
     z <- x$risk; lab <- "Risk score: log H(median event time | x)"
   } else if (is.character(covariate)) {
-    z <- x$data[[covariate]]; lab <- covariate
+    z <- x$data[[covariate]][x$first_row]; lab <- covariate
   } else {
     z <- covariate; lab <- deparse(substitute(covariate))
   }
