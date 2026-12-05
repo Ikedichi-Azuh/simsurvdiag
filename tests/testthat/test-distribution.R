@@ -39,5 +39,5 @@ test_that("plots draw without error", {
 test_that("Cox-Snell plot uses the Nelson-Aalen estimate", {
   cs <- c(0.1, 0.4, 0.4, 0.9, 1.5); d <- c(1, 1, 0, 1, 0)
   km <- survival::survfit(survival::Surv(cs, d) ~ 1)
-  expect_equal(cumsum(km$n.event / km$n.risk), c(1/5, 1/4, 1/4 + 1/2, 1/4 + 1/2))
+  expect_equal(cumsum(km$n.event / km$n.risk), cumsum(c(1/5, 1/4, 1/2, 0)))
 })
