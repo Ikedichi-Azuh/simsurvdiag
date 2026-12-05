@@ -59,8 +59,9 @@ against the Exp(1) density, and residuals against fitted values.
 
 ## Installation
 
-Needs R >= 4.1 and rstpm2. From a local clone:
+Needs R >= 4.1 and rstpm2. The repository is private, so installing needs a
+GitHub token with access to it (for example via `gitcreds::gitcreds_set()`):
 
 ```r
-remotes::install_local("simsurvdiag")
+remotes::install_github("Ikedichi-Azuh/simsurvdiag")
 ```
