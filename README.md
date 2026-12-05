@@ -32,6 +32,9 @@ plot(res)               # KM vs model, KM by group (Simon-Makuch if time-varying
 test_uniformity(res)    # diagnostic 1
 test_distribution(res)  # diagnostic 2
 test_outliers(res)      # diagnostic 3
+plot(calibrate_survival(res))  # diagnostic 4
+plot(calibrate_cumhaz(res))    # diagnostic 5
+concordance_index(res)  # diagnostic 16
 ```
 
 `plot(res)` picks its page from the model. With categorical covariates it
@@ -48,7 +51,9 @@ against the Exp(1) density, and residuals against fitted values.
 | 2. Residual distribution | done (`test_distribution()`) |
 | 3. Outlier detection | done (`test_outliers()`) |
 | KM / Simon–Makuch / Cox–Snell plots | done (`plot()`, `plot_km()`) |
-| 4–5, 16. Calibration and C-index | planned |
+| 4. Survival probability calibration | done (`calibrate_survival()`) |
+| 5. Cumulative hazard calibration | done (`calibrate_cumhaz()`) |
+| 16. Harrell's and Uno's C | done (`concordance_index()`) |
 | 6–9, 15. Model structure and influence | planned |
 | 10–14. Frailty and dependence | planned |
 
