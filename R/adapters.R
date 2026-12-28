@@ -9,7 +9,9 @@
 #' * `sd_predict()` returns survival, cumulative hazard or hazard for each row
 #'   of `newdata` at the matching element of `times`.
 #' * `sd_simulate()` draws event times from the fitted model.
-#' * `sd_refit()` refits the same model to new responses.
+#' * `sd_refit()` refits the same model to new responses. Methods may take a
+#'   `data` argument: covariate rows matching `response`, for simulated
+#'   counting-process data whose rows differ from the fit's.
 #'
 #' @param fit A fitted survival model.
 #' @param newdata Data frame of covariates; defaults to the fitting data.
@@ -40,8 +42,6 @@ sd_simulate <- function(fit, nsim = 1, newdata = NULL, t0 = NULL, ...) UseMethod
 
 #' @rdname adapters
 #' @param response Data frame with columns `t0`, `time`, `status`.
-#' @param data Optional data frame of covariate rows matching `response`
-#'   (for simulated counting-process data whose rows differ from the fit's).
 #' @export
 sd_refit <- function(fit, response, ...) UseMethod("sd_refit")
 

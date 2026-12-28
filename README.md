@@ -35,6 +35,11 @@ test_outliers(res)      # diagnostic 3
 plot(calibrate_survival(res))  # diagnostic 4
 plot(calibrate_cumhaz(res))    # diagnostic 5
 concordance_index(res)  # diagnostic 16
+plot(check_baseline(res))        # diagnostic 6
+plot(check_functional_form(res)) # diagnostic 7
+plot(check_tvc(res))             # diagnostic 8
+plot(test_ph(res))               # diagnostic 9
+plot(influence_survres(res))     # diagnostic 15
 ```
 
 `plot(res)` picks its page from the model. With categorical covariates it
@@ -92,7 +97,11 @@ plot(calibrate_survival(simulate_residuals(fit)))
 | 4. Survival probability calibration | done (`calibrate_survival()`) |
 | 5. Cumulative hazard calibration | done (`calibrate_cumhaz()`) |
 | 16. Harrell's and Uno's C | done (`concordance_index()`) |
-| 6–9, 15. Model structure and influence | planned |
+| 6. Baseline hazard specification | done (`check_baseline()`) |
+| 7. Functional form of covariates | done (`check_functional_form()`) |
+| 8. Time-dependent covariate effects | done (`check_tvc()`) |
+| 9. Proportional hazards | done (`test_ph()`) |
+| 15. Influential observations | done (`influence_survres()`) |
 | 10–14. Frailty and dependence | planned |
 
 ## Installation

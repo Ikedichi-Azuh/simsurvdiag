@@ -45,9 +45,6 @@ averaged) quantity instead of the conditional one at frailty 1.}
 \item{t0}{Optional entry times: draws are conditional on survival to \code{t0}.}
 
 \item{response}{Data frame with columns \code{t0}, \code{time}, \code{status}.}
-
-\item{data}{Optional data frame of covariate rows matching \code{response}
-(for simulated counting-process data whose rows differ from the fit's).}
 }
 \value{
 For \code{sd_simulate()}, an \code{nrow(newdata)} by \code{nsim} matrix of event
@@ -67,6 +64,8 @@ per subject used in the fit.
 \item \code{sd_predict()} returns survival, cumulative hazard or hazard for each row
 of \code{newdata} at the matching element of \code{times}.
 \item \code{sd_simulate()} draws event times from the fitted model.
-\item \code{sd_refit()} refits the same model to new responses.
+\item \code{sd_refit()} refits the same model to new responses. Methods may take a
+\code{data} argument: covariate rows matching \code{response}, for simulated
+counting-process data whose rows differ from the fit's.
 }
 }
