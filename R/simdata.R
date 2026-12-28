@@ -14,31 +14,54 @@
 #' @param beta_age2 Coefficient of the squared age term (non-linear effect).
 #' @param beta_trt Log hazard ratio for treatment.
 #' @param delta_trt Shape difference for treated subjects (non-PH).
-#' @param frailty_var Variance of the gamma frailty across hospitals.
+#' @param frailty_var Variance of the frailty across hospitals.
+#' @param frailty_dist `"gamma"` (mean-1 gamma frailty) or `"lognormal"`
+#'   (log frailty normal with variance `frailty_var`).
+#' @param calendar_effect Amplitude of an unmodelled calendar-time effect on
+#'   the log hazard, \eqn{a \sin(2\pi\, entry\_date / 5)}, which makes
+#'   residuals of subjects entering at similar dates alike.
+#' @param spatial_var,spatial_range Variance and range of an unmodelled
+#'   Gaussian random field (exponential covariance) on the log hazard over
+#'   the subjects' coordinates `x`, `y` in the unit square.
 #' @param n_hospital Number of hospitals.
 #' @param cens_max Upper limit of uniform random censoring; 0 for none.
 #' @param admin_end Administrative end of follow-up.
 #' @param seed Optional seed.
-#' @return A data frame with `id`, `hospital`, `entry_date`, `age`, `trt`,
-#'   `time`, `status`.
+#' @return A data frame with `id`, `hospital`, `entry_date`, `x`, `y`,
+#'   `age`, `trt`, `time`, `status`.
 #' @export
 sim_cohort <- function(n = 500, lambda = 0.1, gamma = 1.2, beta_age = 0.4, beta_age2 = 0,
-                       beta_trt = -0.5, delta_trt = 0, frailty_var = 0, n_hospital = 20,
+                       beta_trt = -0.5, delta_trt = 0, frailty_var = 0,
+                       frailty_dist = c("gamma", "lognormal"), n_hospital = 20,
+                       calendar_effect = 0, spatial_var = 0, spatial_range = 0.2,
                        cens_max = 15, admin_end = 10, seed = NULL) {
+  frailty_dist <- match.arg(frailty_dist)
   if (!is.null(seed)) set.seed(seed)
   age <- stats::rnorm(n, 60, 10)
   trt <- stats::rbinom(n, 1, 0.5)
   hosp <- sample.int(n_hospital, n, replace = TRUE)
   z <- if (frailty_var > 0) {
-    stats::rgamma(n_hospital, shape = 1 / frailty_var, rate = 1 / frailty_var)[hosp]
+    zk <- if (frailty_dist == "gamma") {
+      stats::rgamma(n_hospital, shape = 1 / frailty_var, rate = 1 / frailty_var)
+    } else exp(stats::rnorm(n_hospital, 0, sqrt(frailty_var)))
+    zk[hosp]
   } else rep(1, n)
-  a <- (age - 60) / 10
-  eta <- beta_age * a + beta_age2 * a^2 + beta_trt * trt
-  g <- gamma + delta_trt * trt
-  tt <- (-log(stats::runif(n)) / (lambda * z * exp(eta)))^(1 / g)
+  ## random draws in the original order so seeds reproduce earlier versions
+  U <- stats::runif(n)
   cc <- if (cens_max > 0) stats::runif(n, 0, cens_max) else rep(Inf, n)
   cc <- pmin(cc, admin_end)
+  entry <- sort(stats::runif(n, 0, 5))
+  xy <- matrix(stats::runif(2 * n), n, 2)
+  a <- (age - 60) / 10
+  eta <- beta_age * a + beta_age2 * a^2 + beta_trt * trt + calendar_effect * sin(2 * pi * entry / 5)
+  if (spatial_var > 0) {
+    D <- as.matrix(stats::dist(xy))
+    L <- chol(spatial_var * exp(-D / spatial_range) + diag(1e-8, n))
+    eta <- eta + as.numeric(crossprod(L, stats::rnorm(n)))
+  }
+  g <- gamma + delta_trt * trt
+  tt <- (-log(U) / (lambda * z * exp(eta)))^(1 / g)
   data.frame(id = seq_len(n), hospital = factor(hosp),
-             entry_date = sort(stats::runif(n, 0, 5)),
+             entry_date = entry, x = xy[, 1], y = xy[, 2],
              age = age, trt = trt, time = pmin(tt, cc), status = as.integer(tt <= cc))
 }

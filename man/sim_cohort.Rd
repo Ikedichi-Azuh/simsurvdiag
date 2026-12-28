@@ -13,7 +13,11 @@ sim_cohort(
   beta_trt = -0.5,
   delta_trt = 0,
   frailty_var = 0,
+  frailty_dist = c("gamma", "lognormal"),
   n_hospital = 20,
+  calendar_effect = 0,
+  spatial_var = 0,
+  spatial_range = 0.2,
   cens_max = 15,
   admin_end = 10,
   seed = NULL
@@ -32,9 +36,20 @@ sim_cohort(
 
 \item{delta_trt}{Shape difference for treated subjects (non-PH).}
 
-\item{frailty_var}{Variance of the gamma frailty across hospitals.}
+\item{frailty_var}{Variance of the frailty across hospitals.}
+
+\item{frailty_dist}{\code{"gamma"} (mean-1 gamma frailty) or \code{"lognormal"}
+(log frailty normal with variance \code{frailty_var}).}
 
 \item{n_hospital}{Number of hospitals.}
+
+\item{calendar_effect}{Amplitude of an unmodelled calendar-time effect on
+the log hazard, \eqn{a \sin(2\pi\, entry\_date / 5)}, which makes
+residuals of subjects entering at similar dates alike.}
+
+\item{spatial_var, spatial_range}{Variance and range of an unmodelled
+Gaussian random field (exponential covariance) on the log hazard over
+the subjects' coordinates \code{x}, \code{y} in the unit square.}
 
 \item{cens_max}{Upper limit of uniform random censoring; 0 for none.}
 
@@ -43,8 +58,8 @@ sim_cohort(
 \item{seed}{Optional seed.}
 }
 \value{
-A data frame with \code{id}, \code{hospital}, \code{entry_date}, \code{age}, \code{trt},
-\code{time}, \code{status}.
+A data frame with \code{id}, \code{hospital}, \code{entry_date}, \code{x}, \code{y},
+\code{age}, \code{trt}, \code{time}, \code{status}.
 }
 \description{
 Event times follow a Weibull model with cumulative hazard

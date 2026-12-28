@@ -40,6 +40,14 @@ plot(check_functional_form(res)) # diagnostic 7
 plot(check_tvc(res))             # diagnostic 8
 plot(test_ph(res))               # diagnostic 9
 plot(influence_survres(res))     # diagnostic 15
+
+# clustered and correlated data
+test_cluster(res, "hospital")         # diagnostic 14
+test_heterogeneity(res, "hospital")   # diagnostic 11 (omit cluster for an individual frailty LRT)
+plot(test_temporal(res, "entry_date"))  # diagnostic 12
+plot(test_spatial(res, c("x", "y")))    # diagnostic 13
+# for a frailty fit: stpm2(..., cluster = d$hospital, RandDist = "Gamma")
+plot(check_frailty(res_frailty))      # diagnostic 10
 ```
 
 `plot(res)` picks its page from the model. With categorical covariates it
@@ -102,7 +110,11 @@ plot(calibrate_survival(simulate_residuals(fit)))
 | 8. Time-dependent covariate effects | done (`check_tvc()`) |
 | 9. Proportional hazards | done (`test_ph()`) |
 | 15. Influential observations | done (`influence_survres()`) |
-| 10–14. Frailty and dependence | planned |
+| 14. Cluster-level dependence | done (`test_cluster()`) |
+| 11. Unexplained heterogeneity | done (`test_heterogeneity()`) |
+| 10. Frailty distribution adequacy | done (`check_frailty()`) |
+| 12. Temporal autocorrelation | done (`test_temporal()`) |
+| 13. Spatial autocorrelation | done (`test_spatial()`) |
 
 ## Installation
 
