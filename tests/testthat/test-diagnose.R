@@ -1,0 +1,21 @@
+test_that("diagnose() runs the applicable diagnostics and flags planted faults", {
+  bad <- fit_correct(500, seed = 5, beta_age2 = 0.4, spatial_var = 1)
+  res <- simulate_residuals(bad$fit, nsim = 19, nrand = 5, seed = 1)
+  dx <- diagnose(res, cluster = "hospital", time = "entry_date", coords = c("x", "y"))
+  expect_s3_class(dx, "sd_diagnosis")
+  expect_setequal(dx$summary$diagnostic, c(1:9, 11:16))
+  expect_equal(dx$skipped, "10")
+  expect_equal(dx$summary$result[dx$summary$diagnostic == 7], "FLAG")
+  expect_equal(dx$summary$result[dx$summary$diagnostic == 13], "FLAG")
+  expect_output(print(dx), "tests flagged")
+  pdf(NULL); on.exit(dev.off())
+  expect_silent(plot(dx, ask = FALSE))
+})
+
+test_that("diagnose() skips what does not apply and reports failures", {
+  ok <- fit_correct(300, seed = 2)
+  res <- simulate_residuals(ok$fit, nsim = 0, nrand = 3, seed = 2)
+  dx <- diagnose(res, time = "no_such_column")
+  expect_false(any(c(10, 13, 14) %in% dx$summary$diagnostic))
+  expect_equal(dx$summary$result[dx$summary$diagnostic == 12], "not run")
+})

@@ -1,0 +1,249 @@
+---
+title: "Diagnosing a flexible parametric survival model with simsurvdiag"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Diagnosing a flexible parametric survival model with simsurvdiag}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", fig.width = 7, fig.height = 5.5,
+                      out.width = "100%", dpi = 72)
+```
+
+This vignette works through one analysis from start to finish. We simulate a
+cohort where we know what is wrong, fit a deliberately misspecified
+Royston–Parmar model, let `simsurvdiag` find the problems, and then fix the
+model and check it again. Every number below comes from simulated data, so
+you can rerun it.
+
+```{r packages}
+library(simsurvdiag)
+library(rstpm2)
+```
+
+## The idea in one paragraph
+
+For each subject, the fitted model gives a predicted probability of having
+failed by their observed time, `F(t)`. If the model is right, these
+probabilities are uniform on (0, 1). For censored subjects we only know that
+failure happens later, so we draw a value uniformly between `F(t)` and 1.
+These *randomized survival probability residuals* are exactly uniform under a
+correct model, whatever the censoring. On the normal scale, `qnorm(u)`,
+they behave like ordinary regression residuals. Test statistics are compared
+with their values in data simulated from the fitted model and refitted, so
+p-values account for estimating the parameters.
+
+## A cohort with known problems
+
+`sim_cohort()` simulates patients treated in 20 hospitals, with an entry date
+and home coordinates. We plant four problems:
+
+* age acts on the log hazard as a quadratic, not linearly;
+* hospitals differ in their baseline risk (a shared frailty, variance 0.8);
+* there is an unmodelled spatial effect;
+* treatment effect is proportional, so the PH test should stay quiet.
+
+```{r data}
+d <- sim_cohort(600, beta_age2 = 0.4, frailty_var = 0.8, spatial_var = 1, seed = 5)
+head(d)
+```
+
+We fit the model most analysts would start with: linear age, treatment, and
+a baseline with 3 spline degrees of freedom.
+
+```{r fit}
+fit <- stpm2(Surv(time, status) ~ age + trt, data = d, df = 3)
+```
+
+## Step 1: residuals
+
+`simulate_residuals()` computes the residuals and draws the simulations that
+all later tests reuse. `nsim` simulated data sets are refitted; 199 is the
+default, we use 49 here to keep the vignette quick.
+
+```{r residuals}
+res <- simulate_residuals(fit, nsim = 49, seed = 1)
+res
+```
+
+## Step 2: the default plots
+
+`plot(res)` picks its page from the model. With a categorical covariate
+(`trt`) it shows the overall Kaplan–Meier curve with the model's predicted
+curve (each with its 95% band), Kaplan–Meier curves by group, and the
+Cox–Snell plot.
+
+```{r plot-res}
+plot(res)
+```
+
+How to read them:
+
+* **KM and model:** the blue model curve should run through the grey
+  Kaplan–Meier band. A systematic gap means the model gets the average
+  survival wrong.
+* **KM by group:** a plain picture of how the groups differ, without the
+  model.
+* **Cox–Snell:** the Nelson–Aalen cumulative hazard of the Cox–Snell
+  residuals should follow the 45° line. Here it does, because the model is
+  only wrong in ways that average out. Overall plots catch gross errors,
+  not specific ones, which is why the tests below exist.
+
+## Step 3: everything at once
+
+`diagnose()` runs every diagnostic that applies. Pass the cluster, calendar
+time and coordinates when you have them; diagnostics without the data they
+need are skipped.
+
+```{r diagnose}
+dx <- diagnose(res, cluster = "hospital", time = "entry_date", coords = c("x", "y"))
+dx
+```
+
+The planted problems show up: functional form (7), heterogeneity (11),
+spatial autocorrelation (13) and cluster dependence (14) are flagged, and
+proportional hazards (9) is not. Cumulative hazard calibration (5) is
+flagged as a knock-on effect: with the wrong age effect, the model
+mispredicts events in the highest and lowest risk groups. The overall residual tests (1–3) pass: a
+misspecified model can still have residuals that look uniform when pooled,
+which is why the targeted tests matter.
+
+With 13 tests at the 5% level, about one false flag is expected by chance
+in a correct model. Treat a borderline single flag with caution, and a
+very small p-value, or several related flags, as a finding.
+
+Each result is kept in `dx$results`, named by its number, with its own
+`print()` and `plot()` methods. `plot(dx)` draws the default page followed by
+the plot of every flagged diagnostic.
+
+## Step 4: reading the flagged diagnostics
+
+### Functional form (7)
+
+```{r form}
+plot(dx$results[["7"]])
+```
+
+Martingale residuals (observed minus expected events per subject) are
+plotted against age with a smooth curve. Under the model the curve is flat
+at zero. The U shape says both young and old patients have more events than
+a linear age effect predicts: the effect of age is not linear. The p-value
+compares the fitted model with one using a spline in age.
+
+### Cluster dependence (14)
+
+```{r cluster}
+plot(dx$results[["14"]])
+```
+
+Each line is a hospital: observed over expected events with a 95% interval.
+Under the model the intervals scatter around 1, with about one in twenty
+missing it. Here many hospitals miss 1 in both directions: some hospitals
+are systematically riskier than the model allows.
+
+### Spatial autocorrelation (13)
+
+```{r spatial, fig.height = 4}
+plot(dx$results[["13"]])
+```
+
+The left panel maps the residuals: blue subjects failed later than
+predicted, red earlier. Clusters of one colour suggest a spatial pattern.
+
+The right panel is the residual **semivariogram**. For every pair of
+subjects it takes half the squared difference of their residuals and
+averages these by the distance between the two subjects. A low value means
+pairs at that distance have similar residuals.
+
+* The **blue band** shows where the curve would lie if location had no
+  effect: residuals are shuffled among the fixed locations many times and
+  the band holds the middle 95% of the resulting curves. The dashed line is
+  the level expected with no spatial pattern.
+* The **red curve** is a fitted exponential variogram. Its *nugget* is the
+  value at distance zero, its *sill* the level where it flattens and its
+  *range* the distance at which it flattens.
+
+Ideally the points stay inside the band. Points **below** it at short
+distances mean neighbours are more alike than chance, the signature of
+spatial dependence. Points above it at larger distances are usually the
+other side of the same pattern. Here the curve starts below the band and
+levels off above it at a range of about a third of the study area: subjects
+living close together have more similar survival than the model predicts.
+The nugget is large because most residual variation is between individuals
+and has nothing to do with location.
+
+## Step 5: fixing the model
+
+First the age effect. We add a quadratic term and check the functional form
+again.
+
+```{r refit-age}
+d$age_c <- (d$age - 60) / 10
+fit2 <- stpm2(Surv(time, status) ~ age_c + I(age_c^2) + trt, data = d, df = 3)
+res2 <- simulate_residuals(fit2, nsim = 49, seed = 1)
+check_functional_form(res2, vars = "age_c")
+```
+
+The non-linearity is gone. Next, the hospitals: we add a gamma frailty
+shared within hospital.
+
+```{r refit-frailty}
+fit3 <- stpm2(Surv(time, status) ~ age_c + I(age_c^2) + trt, data = d, df = 3,
+              cluster = d$hospital, RandDist = "Gamma")
+res3 <- simulate_residuals(fit3, nsim = 0, nrand = 10, seed = 1)
+dx3 <- diagnose(res3, time = "entry_date", coords = c("x", "y"))
+dx3
+```
+
+Refitting frailty models inside the simulations is not yet supported, so
+`nsim = 0` here and the tests use their analytical or permutation nulls.
+Several structural diagnostics (6–9, 11, 15) are also not yet available
+for frailty fits, which is why we checked the age effect before adding the
+frailty. Cluster dependence (14) is now judged conditional on each
+hospital's estimated frailty and no longer flags: the frailty has absorbed
+the differences between hospitals.
+
+The frailty adequacy check (10) compares the hospitals' estimated frailties
+with those from data simulated under the fitted frailty distribution:
+
+```{r frailty, fig.width = 5, fig.height = 5}
+plot(dx3$results[["10"]])
+```
+
+Points inside the band mean the gamma frailty describes the hospitals well;
+the AIC comparison with a lognormal frailty is in
+`dx3$results[["10"]]$extra$aic`.
+
+The spatial effect remains, as it should: neither change addresses it. The
+next step in a real analysis would be an area-level covariate, such as
+deprivation, or a spatial random effect.
+
+## Using the functions one at a time
+
+`diagnose()` is a wrapper. Each diagnostic is a function you can call
+directly with its own options:
+
+| # | Diagnostic | Function |
+|---|---|---|
+| 1 | Residual uniformity | `test_uniformity()` |
+| 2 | Residual distribution | `test_distribution()` |
+| 3 | Outliers | `test_outliers()` |
+| 4 | Survival calibration | `calibrate_survival()` |
+| 5 | Cumulative hazard calibration | `calibrate_cumhaz()` |
+| 6 | Baseline hazard | `check_baseline()` |
+| 7 | Functional form | `check_functional_form()` |
+| 8 | Time-dependent effects | `check_tvc()` |
+| 9 | Proportional hazards | `test_ph()` |
+| 10 | Frailty distribution | `check_frailty()` |
+| 11 | Unexplained heterogeneity | `test_heterogeneity()` |
+| 12 | Temporal autocorrelation | `test_temporal()` |
+| 13 | Spatial autocorrelation | `test_spatial()` |
+| 14 | Cluster dependence | `test_cluster()` |
+| 15 | Influential observations | `influence_survres()` |
+| 16 | Harrell's and Uno's C | `concordance_index()` |
+
+For data in counting-process form, `Surv(start, stop, event)`, pass the
+subject identifier to `simulate_residuals(fit, id = "id")` so rows are
+combined per subject.

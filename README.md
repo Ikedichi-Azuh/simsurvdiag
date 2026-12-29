@@ -28,6 +28,13 @@ fit <- stpm2(Surv(start, stop, event) ~ age + year + surgery + transplant,
 # id is needed when subjects have several rows (time-varying covariates)
 res <- simulate_residuals(fit, id = "id")
 
+# everything that applies, with a one-page summary
+dx <- diagnose(res)
+dx
+plot(dx)   # default residual page plus the plot of each flagged diagnostic
+
+# or one diagnostic at a time
+
 plot(res)               # KM vs model, KM by group (Simon-Makuch if time-varying), Cox-Snell
 test_uniformity(res)    # diagnostic 1
 test_distribution(res)  # diagnostic 2
@@ -94,6 +101,13 @@ plot(calibrate_survival(simulate_residuals(fit)))
 
 ![Calibration curves at three horizons for a misspecified model](man/figures/calibration.png)
 
+## Vignette
+
+`vignette("simsurvdiag")` works through a full analysis on simulated data:
+a misspecified model, the diagnostics that catch each problem, how to read
+every plot (including the semivariogram), and the fixed model. Install with
+`build_vignettes = TRUE` to get it.
+
 ## Status
 
 | Diagnostic | Status |
@@ -105,6 +119,7 @@ plot(calibrate_survival(simulate_residuals(fit)))
 | 4. Survival probability calibration | done (`calibrate_survival()`) |
 | 5. Cumulative hazard calibration | done (`calibrate_cumhaz()`) |
 | 16. Harrell's and Uno's C | done (`concordance_index()`) |
+| All at once | done (`diagnose()`) |
 | 6. Baseline hazard specification | done (`check_baseline()`) |
 | 7. Functional form of covariates | done (`check_functional_form()`) |
 | 8. Time-dependent covariate effects | done (`check_tvc()`) |
@@ -121,5 +136,5 @@ plot(calibrate_survival(simulate_residuals(fit)))
 Needs R >= 4.1 and rstpm2.
 
 ```r
-remotes::install_github("Ikedichi-Azuh/simsurvdiag")
+remotes::install_github("Ikedichi-Azuh/simsurvdiag", build_vignettes = TRUE)
 ```

@@ -1,0 +1,135 @@
+#' Run all applicable diagnostics
+#'
+#' Simulates residuals once and runs every diagnostic that applies to the
+#' model and the information supplied: diagnostics 1-9, 15 and 16 always;
+#' cluster dependence (14) and heterogeneity (11) when a cluster is given or
+#' the fit has a frailty; frailty adequacy (10) for frailty fits; temporal
+#' (12) and spatial (13) autocorrelation when a calendar time or coordinates
+#' are given. A diagnostic that fails to run is reported, not fatal.
+#'
+#' @param fit A fitted model (an `stpm2` or `pstpm2` object), or a `survres`
+#'   object from [simulate_residuals()] to reuse its simulations.
+#' @param cluster,time,coords Optional cluster identifier, calendar time and
+#'   coordinates, as for [test_cluster()], [test_temporal()] and
+#'   [test_spatial()].
+#' @param level Significance level used for the flag column.
+#' @param ... Passed to [simulate_residuals()] (for example `nsim`, `nrand`,
+#'   `seed`, `id`).
+#' @return An object of class `sd_diagnosis`: `$summary`, a data frame with
+#'   one row per diagnostic, and `$results`, the full result objects, each
+#'   with its own `print()` and `plot()` method. `plot()` draws the default
+#'   residual page followed by the plot of every flagged diagnostic.
+#' @examples
+#' \donttest{
+#' d <- sim_cohort(400, seed = 1)
+#' fit <- rstpm2::stpm2(survival::Surv(time, status) ~ age + trt, data = d, df = 3)
+#' dx <- diagnose(fit, cluster = "hospital", time = "entry_date", coords = c("x", "y"),
+#'                nsim = 49, seed = 1)
+#' dx
+#' }
+#' @export
+diagnose <- function(fit, cluster = NULL, time = NULL, coords = NULL, level = 0.05, ...) {
+  res <- if (inherits(fit, "survres")) fit else simulate_residuals(fit, ...)
+  frail <- !is.null(frailty_par(res$fit))
+  steps <- list(
+    "1"  = list("Residual uniformity", function() test_uniformity(res)),
+    "2"  = list("Residual distribution", function() test_distribution(res)),
+    "3"  = list("Outliers", function() test_outliers(res)),
+    "4"  = list("Survival calibration", function() calibrate_survival(res)),
+    "5"  = list("Cumulative hazard calibration", function() calibrate_cumhaz(res)),
+    "6"  = if (!frail) list("Baseline hazard", function() check_baseline(res)),
+    "7"  = if (!frail) list("Functional form", function() check_functional_form(res)),
+    "8"  = if (!frail) list("Time-dependent effects", function() check_tvc(res)),
+    "9"  = if (!frail) list("Proportional hazards", function() test_ph(res)),
+    "10" = if (frail) list("Frailty distribution", function() check_frailty(res)),
+    "11" = if (!frail) list("Unexplained heterogeneity", function() test_heterogeneity(res, cluster)),
+    "12" = if (!is.null(time)) list("Temporal autocorrelation", function() test_temporal(res, time)),
+    "13" = if (!is.null(coords)) list("Spatial autocorrelation", function() test_spatial(res, coords)),
+    "14" = if (frail || !is.null(cluster)) list("Cluster dependence", function() test_cluster(res, cluster)),
+    "15" = if (!frail) list("Influential observations", function() influence_survres(res)),
+    "16" = list("Concordance", function() concordance_index(res))
+  )
+  steps <- Filter(Negate(is.null), steps)
+  results <- list(); rows <- list()
+  for (k in names(steps)) {
+    r <- tryCatch(suppressWarnings(steps[[k]][[2]]()), error = function(e) e)
+    results[[k]] <- r
+    rows[[k]] <- summary_row(k, steps[[k]][[1]], r, level)
+  }
+  summ <- do.call(rbind, rows)
+  rownames(summ) <- NULL
+  skipped <- setdiff(as.character(1:16), names(steps))
+  structure(list(summary = summ, results = results, residuals = res, level = level,
+                 skipped = skipped), class = "sd_diagnosis")
+}
+
+summary_row <- function(k, name, r, level) {
+  if (inherits(r, "error"))
+    return(data.frame(diagnostic = as.integer(k), name = name, p.value = NA_real_, result = "not run",
+                      detail = conditionMessage(r)))
+  p <- r$p.value
+  detail <- ""
+  if (k == "15") {
+    nf <- sum(r$extra$flagged)
+    return(data.frame(diagnostic = 15L, name = name, p.value = NA_real_,
+                      result = if (nf > 0) "check" else "ok",
+                      detail = sprintf("%d influential subject(s)", nf)))
+  }
+  if (k == "16") {
+    return(data.frame(diagnostic = 16L, name = name, p.value = NA_real_, result = "info",
+                      detail = sprintf("Harrell's C %.3f (%.3f-%.3f)", r$table$estimate[1], r$table$lower[1],
+                                       r$table$upper[1])))
+  }
+  if (k == "3") detail <- sprintf("%d subject(s) flagged", nrow(r$extra))
+  if (k %in% c("7", "8", "9") && !is.null(r$table$p.value)) {
+    tb <- r$table
+    lab <- tb[[1]]
+    worst <- which.min(tb$p.value)
+    if (length(worst)) detail <- sprintf("smallest p: %s (%s)", lab[worst], format.pval(tb$p.value[worst], digits = 2))
+  }
+  if (k == "10") detail <- sprintf("AIC prefers %s", r$extra$aic$distribution[which.min(r$extra$aic$AIC)])
+  if (k == "14") detail <- sprintf("residual ICC %.3f", r$icc)
+  data.frame(diagnostic = as.integer(k), name = name, p.value = if (length(p)) p[1] else NA_real_,
+             result = if (!length(p) || is.na(p[1])) "not run" else if (p[1] < level) "FLAG" else "ok",
+             detail = detail)
+}
+
+#' @export
+print.sd_diagnosis <- function(x, ...) {
+  s <- x$summary
+  cat("simsurvdiag: model diagnostics\n")
+  res <- x$residuals
+  cat(sprintf("%d subjects, %d events; %d randomizations, %d simulations%s.\n\n", nrow(res$response),
+              sum(res$response$status), res$nrand, res$nsim, if (isTRUE(res$refit)) " with refit" else ""))
+  s$detail <- ifelse(nchar(s$detail) > 45, paste0(substr(s$detail, 1, 42), "..."), s$detail)
+  out <- data.frame(`#` = s$diagnostic, Diagnostic = s$name,
+                    p = ifelse(is.na(s$p.value), "", format.pval(s$p.value, digits = 2, eps = 1e-4)),
+                    Result = s$result, Detail = s$detail, check.names = FALSE)
+  print(out, row.names = FALSE, right = FALSE)
+  nflag <- sum(s$result == "FLAG")
+  cat(sprintf("\n%d of %d tests flagged at level %g.", nflag, sum(!is.na(s$p.value)), x$level))
+  if (length(x$skipped))
+    cat(sprintf("\nNot run (not applicable, not yet available for frailty fits, or no data given): %s.",
+                paste(x$skipped, collapse = ", ")))
+  cat("\nSee x$results[[\"<number>\"]] for details and plot() for the flagged diagnostics.\n")
+  invisible(x)
+}
+
+#' @export
+plot.sd_diagnosis <- function(x, ask = grDevices::dev.interactive(), ...) {
+  if (ask) {
+    op <- graphics::par(ask = TRUE)
+    on.exit(graphics::par(op))
+  }
+  graphics::plot(x$residuals)
+  flagged <- x$summary$diagnostic[x$summary$result %in% c("FLAG", "check")]
+  for (k in as.character(flagged)) {
+    r <- x$results[[k]]
+    if (!inherits(r, "error") && !identical(class(r), "sd_test")) {
+      op2 <- graphics::par(no.readonly = TRUE)
+      try(graphics::plot(r), silent = TRUE)
+      graphics::par(op2)
+    }
+  }
+  invisible(x)
+}

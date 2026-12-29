@@ -60,8 +60,15 @@ calibrate_survival <- function(res, times = NULL, groups = 10, df = 3) {
       data.frame(group = lv, n = sum(i), predicted = mean(Fp[i]), observed = 1 - s$surv,
                  se = s$std.err)
     }))
-    ok <- is.finite(gk$se) & gk$se > 0
-    chi <- sum(((gk$observed - gk$predicted)^2 / gk$se^2)[ok])
+    ## Variance under the model: binomial at the predicted probability,
+    ## inflated for censoring by the ratio of the Greenwood variance to the
+    ## binomial variance at the observed probability. The Kaplan-Meier
+    ## standard error alone is unstable in groups with few events.
+    vb_obs <- gk$observed * (1 - gk$observed) / gk$n
+    infl <- ifelse(is.finite(gk$se) & vb_obs > 0, pmax(1, gk$se^2 / vb_obs), 1)
+    v <- gk$predicted * (1 - gk$predicted) / gk$n * infl
+    ok <- is.finite(v) & v > 0
+    chi <- sum(((gk$observed - gk$predicted)^2 / v)[ok])
     p <- stats::pchisq(chi, sum(ok), lower.tail = FALSE)
     rows[[length(rows) + 1]] <- data.frame(time = t, ICI = mean(ad), E50 = stats::median(ad),
                                            E90 = unname(stats::quantile(ad, 0.9)),
@@ -130,14 +137,23 @@ calibrate_cumhaz <- function(res, groups = 5, bands = 4) {
   } else sort(unique(c(0, bands, Inf)))
   cuts <- unique(as.numeric(cuts))
   nb <- length(cuts) - 1
-  Ht0 <- sd_predict(res$fit, dat, times = resp$t0, type = "cumhaz")
+  ## For frailty fits, expected events conditional on each cluster's empirical
+  ## Bayes frailty: events in a cluster are not independent given only the
+  ## marginal hazard, which would make the Poisson chi-square too narrow.
+  fp <- frailty_par(res$fit)
+  zrow <- if (is.null(fp)) 1 else {
+    z <- subject_OE(res)$z
+    unname(z[as.character(fp$cluster)])
+  }
+  Hc <- function(times) zrow * sd_predict(res$fit, dat, times = times, type = "cumhaz")
+  Ht0 <- Hc(resp$t0)
   cells <- list()
   for (b in seq_len(nb)) {
     a <- cuts[b]; e <- cuts[b + 1]
     lo <- pmax(resp$t0, a); hi <- pmin(resp$time, e)
     ov <- hi > lo
-    Hlo <- ifelse(lo > resp$t0, sd_predict(res$fit, dat, times = lo, type = "cumhaz"), Ht0)
-    Hhi <- sd_predict(res$fit, dat, times = ifelse(is.finite(hi), hi, resp$time), type = "cumhaz")
+    Hlo <- ifelse(lo > resp$t0, Hc(lo), Ht0)
+    Hhi <- Hc(ifelse(is.finite(hi), hi, resp$time))
     E <- ifelse(ov, Hhi - Hlo, 0)
     O <- resp$status == 1 & resp$time > a & resp$time <= e
     for (k in sort(unique(rg))) {
