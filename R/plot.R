@@ -91,7 +91,10 @@ plot_cs_hist <- function(x, ...) {
   ## equivalently -log(1 - u) for the randomized residual u.
   r <- -log(1 - x$u[, 1])
   n <- length(r)
-  br <- pretty(c(0, r), n = grDevices::nclass.FD(r))
+  ## at most 30 bars, over the range holding 99.9% of residuals
+  top_r <- stats::quantile(r, 0.999)
+  r <- pmin(r, top_r)
+  br <- pretty(c(0, top_r), n = min(30, max(10, grDevices::nclass.FD(r))))
   w <- diff(br)
   ce <- graphics::hist(r[d == 1], breaks = br, plot = FALSE)$counts
   cc <- graphics::hist(r[d == 0], breaks = br, plot = FALSE)$counts
@@ -118,7 +121,9 @@ plot_resid_vs <- function(x, covariate = NULL, nband = 99, level = 0.95, ...) {
   } else {
     z <- covariate; lab <- deparse(substitute(covariate))
   }
-  graphics::plot(z, r, pch = 16, cex = 0.6, col = "grey45", xlab = lab, ylab = "Residual r (normal scale)",
+  big <- length(r) > 2000
+  graphics::plot(z, r, pch = 16, cex = if (big) 0.35 else 0.6,
+                 col = if (big) grDevices::adjustcolor("grey30", min(0.5, 2000 / length(r) + 0.05)) else "grey45", xlab = lab, ylab = "Residual r (normal scale)",
                  main = if (is.null(covariate)) "Residuals vs fitted values" else "Residuals vs covariate", ...)
   taus <- c(0.25, 0.5, 0.75)
   ql <- quantile_lines(z, r, taus)
