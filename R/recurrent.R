@@ -77,6 +77,8 @@ recurrent_core <- function(fit, dat, resp, subj) {
 ## covariates change.
 simulate_recurrent <- function(fit, dat, resp, subj, grid) {
   rs <- row_order(subj, resp)
+  ord <- rs$ord
+  n <- length(ord)
   fp <- frailty_par(fit)
   z_row <- rep(1, nrow(dat))
   if (!is.null(fp)) {
@@ -86,43 +88,49 @@ simulate_recurrent <- function(fit, dat, resp, subj, grid) {
                  LogN = exp(stats::rnorm(nlevels(cl), 0, sqrt(fp$theta))))
     z_row <- zk[as.integer(cl)]
   }
-  vars <- intersect(model_vars(fit, dat), names(dat))
-  key <- if (length(vars)) do.call(paste, c(lapply(dat[vars], as.character), sep = "\r")) else rep("", nrow(dat))
-  Hr <- function(r, t) grid_H(grid, r, t)
-  inv <- function(r, h) exp(invert_rows(grid$logH[r, , drop = FALSE], grid$lg, log(h)))
-  src <- integer(0); st <- numeric(0); en <- numeric(0); ev <- integer(0)
-  for (k in seq_len(rs$ns)) {
-    rows <- rs$ord[rs$sidx[rs$ord] == k]
-    E <- stats::rexp(1)
-    for (r in rows) {
-      cur <- resp$t0[r]; stop_r <- resp$time[r]; z <- z_row[r]
-      Hend <- Hr(r, stop_r)
-      repeat {
-        Hcur <- Hr(r, cur)
-        if (Hcur + E / z < Hend) {
-          te <- min(max(inv(r, Hcur + E / z), cur + 1e-8), stop_r)
-          src <- c(src, r); st <- c(st, cur); en <- c(en, te); ev <- c(ev, 1L)
-          cur <- te; E <- stats::rexp(1)
-        } else {
-          E <- E - z * (Hend - Hcur)
-          src <- c(src, r); st <- c(st, cur); en <- c(en, stop_r); ev <- c(ev, 0L)
-          break
-        }
-      }
-    }
-  }
-  ## merge a segment into the previous kept one of the same subject when that
-  ## one is censored, contiguous and has the same covariates
-  n <- length(src)
-  keep <- rep(TRUE, n)
-  j <- 1L
-  if (n > 1) for (i in 2:n) {
-    if (ev[j] == 0L && rs$sidx[src[j]] == rs$sidx[src[i]] && key[src[j]] == key[src[i]] &&
-        abs(en[j] - st[i]) < 1e-10) {
-      en[j] <- en[i]; ev[j] <- ev[i]; keep[i] <- FALSE
-    } else j <- i
-  }
-  src <- src[keep]; st <- st[keep]; en <- en[keep]; ev <- ev[keep]
+  ## rows in subject/time order; frailty-scaled hazard over each row
+  r_o <- ord
+  s_o <- rs$sidx[ord]
+  H0 <- grid_H(grid, r_o, resp$t0[r_o])
+  H1 <- grid_H(grid, r_o, resp$time[r_o])
+  dz <- pmax(z_row[r_o] * (H1 - H0), 0)
+  cum <- cumsum(dz)                         # global, subjects concatenated
+  last <- !duplicated(s_o, fromLast = TRUE)
+  firstr <- !duplicated(s_o)
+  lo_s <- (cum - dz)[firstr]                # each subject's start on the global scale
+  hi_s <- cum[last]
+  ## events: unit-rate Poisson process on each subject's [lo, hi]
+  nev <- stats::rpois(length(hi_s), hi_s - lo_s)
+  pos <- lo_s[rep(seq_along(nev), nev)] + stats::runif(sum(nev)) * rep(hi_s - lo_s, nev)
+  pos <- sort(pos)
+  ## row containing each event and the time inside it
+  j <- findInterval(pos, c(0, cum), left.open = TRUE)
+  j <- pmin(pmax(j, 1), n)
+  r_ev <- r_o[j]
+  target <- H0[j] + (pos - (cum[j] - dz[j])) / z_row[r_ev]
+  te <- if (length(r_ev)) exp(invert_rows(grid$logH[grid_rows(grid, r_ev), , drop = FALSE], grid$lg,
+                                           log(pmax(target, 1e-300)))) else numeric(0)
+  te <- pmin(pmax(te, resp$t0[r_ev]), resp$time[r_ev])
+  ## segments: each ordered row split at its events
+  k <- tabulate(j, nbins = n)
+  seg_row <- rep(seq_len(n), k + 1)          # index into ordered rows
+  ev_split <- split(te, factor(j, levels = seq_len(n)))
+  cuts <- unlist(lapply(seq_len(n), function(i) c(resp$t0[r_o[i]], ev_split[[i]])), use.names = FALSE)
+  ends <- unlist(lapply(seq_len(n), function(i) c(ev_split[[i]], resp$time[r_o[i]])), use.names = FALSE)
+  if (sum(k) == 0) { cuts <- resp$t0[r_o]; ends <- resp$time[r_o] }
+  evs <- unlist(lapply(k, function(m) c(rep(1L, m), 0L)), use.names = FALSE)
+  src <- r_o[seg_row]
+  ## merge a censored segment with the next one of the same subject when
+  ## contiguous with unchanged covariates
+  key <- covariate_key(fit, dat)
+  m <- length(src)
+  same <- c(FALSE, evs[-m] == 0L & rs$sidx[src[-1]] == rs$sidx[src[-m]] & key[src[-1]] == key[src[-m]] &
+              abs(cuts[-1] - ends[-m]) < 1e-10)
+  g <- cumsum(!same)
+  st <- cuts[!same]
+  en <- ends[!duplicated(g, fromLast = TRUE)]
+  ev <- evs[!duplicated(g, fromLast = TRUE)]
+  src <- src[!same]
   d <- dat[src, , drop = FALSE]
   attr(d, "sd_rows") <- src
   rownames(d) <- NULL

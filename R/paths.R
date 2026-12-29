@@ -38,14 +38,32 @@ row_order <- function(idv, resp) {
 }
 
 ## Tabulate log H(t | x_row) on a log-time grid for every row.
+## Rows with identical covariates share one tabulated curve (`map`), which
+## matters for long data with many rows per subject.
 logH_grid <- function(fit, dat, resp, grid_size = 200) {
   rng <- range(resp$time[resp$time > 0])
   lg <- seq(log(rng[1]) - 2, log(rng[2]) + 1, length.out = grid_size)
-  n <- nrow(dat)
-  nd <- dat[rep(seq_len(n), each = grid_size), , drop = FALSE]
+  key <- covariate_key(fit, dat)
+  first <- !duplicated(key)
+  map <- match(key, key[first])
+  du <- dat[first, , drop = FALSE]
+  n <- nrow(du)
+  nd <- du[rep(seq_len(n), each = grid_size), , drop = FALSE]
   H <- sd_predict(fit, nd, times = exp(rep(lg, n)), type = "cumhaz")
-  list(lg = lg, logH = matrix(log(pmax(H, 1e-300)), nrow = n, byrow = TRUE))
+  list(lg = lg, logH = matrix(log(pmax(H, 1e-300)), nrow = n, byrow = TRUE), map = map)
 }
+
+## A string per row identifying its covariate values (all variables of the
+## model formula except the time variables).
+covariate_key <- function(fit, dat) {
+  vars <- setdiff(all.vars(stats::as.formula(fit@call.formula)[[3]]), fit@timeVar)
+  tv <- if (!is.null(fit@Call$tvc)) names(eval(fit@Call$tvc)) else NULL
+  vars <- intersect(unique(c(vars, tv)), names(dat))
+  if (!length(vars)) return(rep("", nrow(dat)))
+  do.call(paste, c(lapply(dat[vars], function(v) format(v, digits = 15)), sep = "\r"))
+}
+
+grid_rows <- function(grid, rows) if (is.null(grid$map)) rows else grid$map[rows]
 
 ## Cumulative hazard from the grid by interpolation (log-log linear).
 grid_H <- function(grid, rows, t) {
@@ -56,7 +74,7 @@ grid_H <- function(grid, rows, t) {
   g <- length(lg)
   x <- log(t[pos])
   j <- pmin(pmax(findInterval(x, lg), 1), g - 1)
-  r <- rows[pos]
+  r <- grid_rows(grid, rows[pos])
   y0 <- grid$logH[cbind(r, j)]
   y1 <- grid$logH[cbind(r, j + 1)]
   out[pos] <- exp(y0 + (y1 - y0) * (x - lg[j]) / (lg[j + 1] - lg[j]))
@@ -96,7 +114,7 @@ simulate_paths <- function(fit, dat, resp, idv, grid, C) {
   ev_sub <- sidx[ev_row]
   target <- Hs[ev_row] + E[ev_sub] - cum_before[hit]
   Tsub <- numeric(ns)
-  Tsub[ev_sub] <- exp(invert_rows(grid$logH[ev_row, , drop = FALSE], grid$lg, log(pmax(target, 1e-300))))
+  Tsub[ev_sub] <- exp(invert_rows(grid$logH[grid_rows(grid, ev_row), , drop = FALSE], grid$lg, log(pmax(target, 1e-300))))
   Tsub[ev_sub] <- pmax(Tsub[ev_sub], resp$t0[ev_row] + 1e-8)
   obs <- pmin(Tsub, C)
   st <- as.numeric(Tsub <= C)

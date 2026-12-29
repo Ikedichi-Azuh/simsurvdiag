@@ -250,20 +250,30 @@ check_frailty <- function(res, nsim = 99) {
   cl <- cl_row[res$first_row]
   oe <- subject_OE(res)
   z_obs <- sort(oe$z)
-  grid <- logH_grid(fit, dat, resp)
   sub <- res$response
+  if (isTRUE(res$recurrent)) {
+    ## Recurrent events over fixed follow-up: a subject's total event count
+    ## given its frailty z is Poisson(z * A), with A its conditional
+    ## cumulative hazard, so counts can be drawn directly.
+    A <- conditional_H(res)
+    Ak <- as.numeric(tapply(A, cl, sum))
+    zs <- vapply(seq_len(nsim), function(s) {
+      zk <- switch(fp$dist,
+                   Gamma = stats::rgamma(length(Ak), shape = 1 / fp$theta, rate = 1 / fp$theta),
+                   LogN = exp(stats::rnorm(length(Ak), 0, sqrt(fp$theta))))
+      sort(eb_frailty(stats::rpois(length(Ak), zk * Ak), Ak, fp$dist, fp$theta))
+    }, numeric(length(z_obs)))
+  } else {
+  grid <- logH_grid(fit, dat, resp)
   zs <- vapply(seq_len(nsim), function(s) {
-    x <- if (isTRUE(res$recurrent)) {
-      simulate_recurrent(fit, dat, resp, res$subject, grid)
-    } else {
-      simulate_paths(fit, dat, resp, res$id, grid, draw_censoring(sub, nrow(sub), t0 = sub$t0))
-    }
+    x <- simulate_paths(fit, dat, resp, res$id, grid, draw_censoring(sub, nrow(sub), t0 = sub$t0))
     rows <- attr(x$data, "sd_rows")
     H <- grid_H(grid, rows, x$response$time) - grid_H(grid, rows, x$response$t0)
     Dk <- tapply(x$response$status, cl_row[rows], sum)
     Ak <- tapply(H, cl_row[rows], sum)
     sort(eb_frailty(as.numeric(Dk), as.numeric(Ak), fp$dist, fp$theta))
   }, numeric(length(z_obs)))
+  }
   ## Two-sample Cramer-von Mises distance between a set of frailties and the
   ## pooled simulated ones; each simulated set is compared with the pool of
   ## the others (leave one out), so observed and null statistics are alike.
