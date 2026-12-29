@@ -144,10 +144,10 @@ plot_resid_vs <- function(x, covariate = NULL, nband = 99, level = 0.95, ...) {
                         border = NA)
   }
   graphics::abline(h = stats::qnorm(taus), lty = 2, col = "grey30")
-  ## curves are dark grey; the stretches outside their band are red
+  ## curves are blue; the stretches outside their band are red
   for (k in seq_along(taus)) {
     y <- ql$q[, k]
-    graphics::lines(ql$x, y, col = "grey15", lwd = 2)
+    graphics::lines(ql$x, y, col = "#1f6fb4", lwd = 2)
     if (!is.null(bands)) {
       out <- y < bands[[k]]$lo | y > bands[[k]]$hi
       yo <- ifelse(out, y, NA)
@@ -158,7 +158,7 @@ plot_resid_vs <- function(x, covariate = NULL, nband = 99, level = 0.95, ...) {
   }
   if (nband > 0)
     graphics::legend("topright", bty = "n", cex = 0.7, lty = c(1, 1, NA), lwd = c(2, 2.5, NA), pch = c(NA, NA, 15),
-                     pt.cex = 1.6, col = c("grey15", "firebrick", grDevices::adjustcolor("#1f6fb4", 0.2)),
+                     pt.cex = 1.6, col = c("#1f6fb4", "firebrick", grDevices::adjustcolor("#1f6fb4", 0.2)),
                      legend = c("Quartile curves", "Outside band", sprintf("%.0f%% simultaneous band (model)", 100 * level)))
 }
 
