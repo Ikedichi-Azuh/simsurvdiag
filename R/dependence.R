@@ -450,8 +450,8 @@ plot.sd_spatial <- function(x, nbins = 10, nperm = 199, ...) {
   ## few and mostly corner to corner.
   keep <- d <= max(d) / 2
   ii <- row(D)[ut][keep]; jj <- col(D)[ut][keep]; d <- d[keep]
-  br <- stats::quantile(d, seq(0, 1, length.out = nbins + 1))
-  bin <- cut(d, unique(br), include.lowest = TRUE)
+  bin <- cut(d, seq(0, max(d), length.out = nbins + 1), include.lowest = TRUE)
+  npair <- as.numeric(table(bin))
   semiv <- function(a) as.numeric(tapply((a[ii] - a[jj])^2 / 2, bin, mean))
   g0 <- semiv(r)
   gp <- with_seed(x$extra$seed, vapply(seq_len(nperm), function(b) semiv(r[sample.int(length(r))]),
@@ -460,15 +460,39 @@ plot.sd_spatial <- function(x, nbins = 10, nperm = 199, ...) {
   lo <- apply(gp, 1, stats::quantile, 0.025); hi <- apply(gp, 1, stats::quantile, 0.975)
   flat <- stats::var(r)
   out <- g0 < lo | g0 > hi
-  graphics::plot(mid, g0, type = "n", ylim = range(c(g0, lo, hi)) * c(0.97, 1.08), xlab = "Distance between subjects",
-                 ylab = "Dissimilarity of residuals", main = "Do neighbours have similar residuals?")
+  vf <- fit_variogram(mid, g0, npair)
+  yl <- range(c(g0, lo, hi, if (!is.null(vf)) vf$curve(c(0, max(mid)))))
+  graphics::plot(mid, g0, type = "n", xlim = c(0, max(mid)), ylim = yl - c(0.12 * diff(yl), 0),
+                 xlab = "Distance between subjects", ylab = "Dissimilarity of residuals")
+  graphics::title("Do neighbours have similar residuals?", line = 1.4)
   graphics::polygon(c(mid, rev(mid)), c(lo, rev(hi)), col = grDevices::adjustcolor("#1f6fb4", 0.25), border = NA)
   graphics::abline(h = flat, lty = 2, col = "#1f6fb4")
-  graphics::lines(mid, g0)
+  if (!is.null(vf)) {
+    hh <- seq(0, max(mid), length.out = 200)
+    graphics::lines(hh, vf$curve(hh), col = "firebrick", lwd = 2)
+    graphics::mtext(sprintf("Fitted exponential: nugget %.2f, sill %.2f, range %.2f",
+                            vf$nugget, vf$sill, vf$range), side = 3, line = 0.1, cex = 0.7)
+  }
   graphics::points(mid, g0, pch = 16, col = ifelse(out, "firebrick", "black"))
-  graphics::legend("topright", bty = "n", cex = 0.75, inset = c(0, -0.02),
-                   legend = c("No spatial pattern (95% range)", "Outside band"),
-                   fill = c(grDevices::adjustcolor("#1f6fb4", 0.25), NA), border = c(NA, NA),
-                   pch = c(NA, 16), col = c(NA, "firebrick"))
+  graphics::legend("bottomright", bty = "n", cex = 0.75,
+                   legend = c("No spatial pattern (95% range)", "Fitted variogram", "Outside band"),
+                   fill = c(grDevices::adjustcolor("#1f6fb4", 0.25), NA, NA), border = c(NA, NA, NA),
+                   lty = c(NA, 1, NA), lwd = c(NA, 2, NA), pch = c(NA, NA, 16), col = c(NA, "firebrick", "firebrick"))
   invisible(x)
+}
+
+## Exponential variogram nugget + psill * (1 - exp(-h / a)) by weighted least
+## squares (weights: number of pairs / gamma^2, Cressie 1985). The sill is
+## where the curve levels off and `range` is the practical range (3a).
+fit_variogram <- function(h, g, n) {
+  ok <- is.finite(g) & n > 0
+  h <- h[ok]; g <- g[ok]; n <- n[ok]
+  if (length(h) < 4) return(NULL)
+  vg <- function(p, h) exp(p[1]) + exp(p[2]) * (1 - exp(-h / exp(p[3])))
+  obj <- function(p) { m <- vg(p, h); sum(n * (g - m)^2 / m^2) }
+  p0 <- c(log(min(g) * 0.9), log(max(diff(range(g)), 1e-3 * max(g))), log(max(h) / 4))
+  o <- try(stats::optim(p0, obj), silent = TRUE)
+  if (inherits(o, "try-error") || o$convergence != 0) return(NULL)
+  list(nugget = exp(o$par[1]), sill = exp(o$par[1]) + exp(o$par[2]), range = 3 * exp(o$par[3]),
+       curve = function(hh) vg(o$par, hh))
 }
