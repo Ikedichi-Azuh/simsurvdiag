@@ -36,6 +36,14 @@
 #'   computed per subject by summing cumulative hazard over the subject's
 #'   rows, and simulation follows each subject's observed covariate path,
 #'   carrying the last row forward after the end of follow-up.
+#' @param interval For recurrent events: treat each event as known only to
+#'   lie somewhere in its row, as with data recorded on a fixed grid (one row
+#'   per hour, an event flagged for the hour). An event row's residual is
+#'   then drawn uniformly between 0 and its predicted event probability,
+#'   instead of being set to that probability, which would put every event
+#'   at the end of its row and bend the Cox-Snell plot upwards for a correct
+#'   model. `NULL` (default) switches it on when at least 90% of the rows
+#'   have the same length.
 #' @param seed Optional random seed.
 #' @param progress Print the number of refits done and an estimated time
 #'   left (sequential runs only).
@@ -51,7 +59,7 @@
 #' }
 simulate_residuals <- function(fit, nrand = 20, nsim = 199, refit = TRUE, id = NULL,
                                censoring = c("km", "none"), parallel = FALSE,
-                               seed = NULL, progress = interactive()) {
+                               interval = NULL, seed = NULL, progress = interactive()) {
   censoring <- match.arg(censoring)
   if (!is.null(seed)) set.seed(seed)
   if (nsim < 1) refit <- FALSE
@@ -59,11 +67,11 @@ simulate_residuals <- function(fit, nrand = 20, nsim = 199, refit = TRUE, id = N
   dat <- sd_data(fit)
   if (methods::is(fit, "stpm2") && isTRUE(fit@args$recurrent) && is.null(id)) {
     subj <- recurrent_subject(fit, NULL, dat, nrow(resp))
-    return(residuals_recurrent(fit, dat, resp, subj, nrand, nsim, refit, parallel, progress))
+    return(residuals_recurrent(fit, dat, resp, subj, nrand, nsim, refit, parallel, progress, interval))
   }
   idv <- resolve_id(id, dat, nrow(resp), resp)
   if (is_recurrent(fit, idv, resp))
-    return(residuals_recurrent(fit, dat, resp, idv, nrand, nsim, refit, parallel, progress))
+    return(residuals_recurrent(fit, dat, resp, idv, nrand, nsim, refit, parallel, progress, interval))
 
   rows <- residual_core(fit, dat, resp)
   sub <- aggregate_subjects(rows, resp, idv)
@@ -127,9 +135,12 @@ residual_core <- function(fit, dat, resp) {
   list(Fc = 1 - Sc, cs = cs, mart = mart, dev = dev, risk = log(pmax(Hm, 1e-300)))
 }
 
-randomize_u <- function(Fc, status, nrand) {
+randomize_u <- function(Fc, status, nrand, interval = FALSE) {
   n <- length(Fc)
   u <- matrix(Fc, n, nrand)
+  ev <- status == 1
+  if (interval && any(ev))
+    u[ev, ] <- Fc[ev] * matrix(stats::runif(sum(ev) * nrand), sum(ev), nrand)
   cens <- status == 0
   if (any(cens)) {
     v <- matrix(stats::runif(sum(cens) * nrand), sum(cens), nrand)
@@ -163,6 +174,8 @@ print.survres <- function(x, ...) {
   if (isTRUE(x$recurrent)) {
     cat(sprintf("  Recurrent events: %d subjects, %d intervals, %d events\n", length(unique(x$subject)),
                 nrow(resp), sum(resp$status)))
+    if (isTRUE(x$interval))
+      cat("  Rows on a fixed grid: each event is placed at random within its row\n")
   } else cat(sprintf("  %d subjects, %d events (%.0f%% censored)\n", nrow(resp), sum(resp$status),
               100 * mean(resp$status == 0)))
   cat(sprintf("  %d randomizations of censored residuals\n", x$nrand))
@@ -265,9 +278,15 @@ obs_avg_stat <- function(res, f) rowMeans(matrix(apply(res$u, 2, f), ncol = res$
 
 ## Recurrent-event version of simulate_residuals(): one residual per row
 ## (gap), simulations of whole event histories, refitted.
-residuals_recurrent <- function(fit, dat, resp, subj, nrand, nsim, refit, parallel, progress = FALSE) {
+residuals_recurrent <- function(fit, dat, resp, subj, nrand, nsim, refit, parallel, progress = FALSE,
+                                interval = NULL) {
   core <- recurrent_core(fit, dat, resp, subj)
-  u <- randomize_u(core$Fc, resp$status, nrand)
+  if (is.null(interval)) interval <- on_fixed_grid(resp)
+  u <- randomize_u(core$Fc, resp$status, nrand, interval = interval)
+  if (interval) {
+    ev <- resp$status == 1
+    core$cs[ev] <- -log1p(-u[ev, 1])
+  }
   sim <- NULL
   nfail <- 0L
   refit <- refit && nsim > 0
@@ -298,6 +317,12 @@ residuals_recurrent <- function(fit, dat, resp, subj, nrand, nsim, refit, parall
     Fc = core$Fc, risk = core$risk,
     sim = sim, refit = refit, rseed = sample.int(.Machine$integer.max, 1),
     nrand = nrand, nsim = if (refit) nsim else 0L, nfail = nfail, censoring = "observed follow-up",
-    recurrent = TRUE
+    recurrent = TRUE, interval = interval
   ), class = "survres")
+}
+
+## TRUE when the rows look like a fixed recording grid (e.g. one row per hour)
+on_fixed_grid <- function(resp) {
+  len <- signif(resp$time - resp$t0, 6)
+  length(len) > 20 && max(table(len)) >= 0.9 * length(len)
 }

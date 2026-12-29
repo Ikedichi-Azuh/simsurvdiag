@@ -54,16 +54,23 @@ A censored residual understates the subject's full residual, so each one
 has an independent Exp(1) draw added; by the memoryless property the
 result is exactly Exp(1) under the model. The censored share of each bar
 is shaded lighter.
-\item \code{"residuals"}: residuals against fitted values. Residuals are the
+\item \code{"residuals"}: martingale residuals (observed minus expected number of
+events; marginal over the frailty for frailty fits) against the linear
+predictor, or against \code{covariate}, as in Therneau, Grambsch and Fleming
+(1990). The blue line is a natural spline smooth (4 df) with a 95\%
+simultaneous band from a bootstrap over subjects. Under a correct model it stays
+near the dashed zero line; it turns red where the band excludes 0. A
+bend against a covariate suggests the wrong functional form.
+\item \code{"quantiles"}: DHARMa-style residuals against fitted values. Residuals are the
 normal-scale randomized residuals (N(0, 1) under the model, censoring
 included); the fitted value is the log cumulative hazard at the median
 event time. Smoothed 0.25, 0.5 and 0.75 quantile curves should follow the
 dashed lines at their N(0, 1) targets, staying inside their shaded 95\%
 simultaneous bands, obtained by applying the same smoother to standard
 normal draws at the observed fitted values. Stretches of a curve outside
-its band are drawn in red. Raw Cox-Snell or martingale
-residuals against fitted values are skewed and pulled down by censoring,
-so they show patterns even for a correct model.
+its band are drawn in red. These are on the normal
+scale, so their spread is symmetric and easier to read than martingale
+residuals.
 \item \code{"mcf"} (recurrent events, replaces \code{"km"}): the observed mean
 cumulative number of events per subject (Nelson-Aalen) against the
 model's expected curve. For recurrent events each row (gap between

@@ -30,16 +30,23 @@
 #'   has an independent Exp(1) draw added; by the memoryless property the
 #'   result is exactly Exp(1) under the model. The censored share of each bar
 #'   is shaded lighter.
-#' * `"residuals"`: residuals against fitted values. Residuals are the
+#' * `"residuals"`: martingale residuals (observed minus expected number of
+#'   events; marginal over the frailty for frailty fits) against the linear
+#'   predictor, or against `covariate`, as in Therneau, Grambsch and Fleming
+#'   (1990). The blue line is a natural spline smooth (4 df) with a 95%
+#'   simultaneous band from a bootstrap over subjects. Under a correct model it stays
+#'   near the dashed zero line; it turns red where the band excludes 0. A
+#'   bend against a covariate suggests the wrong functional form.
+#' * `"quantiles"`: DHARMa-style residuals against fitted values. Residuals are the
 #'   normal-scale randomized residuals (N(0, 1) under the model, censoring
 #'   included); the fitted value is the log cumulative hazard at the median
 #'   event time. Smoothed 0.25, 0.5 and 0.75 quantile curves should follow the
 #'   dashed lines at their N(0, 1) targets, staying inside their shaded 95%
 #'   simultaneous bands, obtained by applying the same smoother to standard
 #'   normal draws at the observed fitted values. Stretches of a curve outside
-#'   its band are drawn in red. Raw Cox-Snell or martingale
-#'   residuals against fitted values are skewed and pulled down by censoring,
-#'   so they show patterns even for a correct model.
+#'   its band are drawn in red. These are on the normal
+#'   scale, so their spread is symmetric and easier to read than martingale
+#'   residuals.
 #' * `"mcf"` (recurrent events, replaces `"km"`): the observed mean
 #'   cumulative number of events per subject (Nelson-Aalen) against the
 #'   model's expected curve. For recurrent events each row (gap between
@@ -54,7 +61,7 @@
 #' @param ... Passed to the panel plotting calls.
 #' @export
 plot.survres <- function(x, which = NULL, by = NULL, covariate = NULL, ask = FALSE, ...) {
-  all_plots <- c("km", "km_groups", "coxsnell", "cs_hist", "residuals", "mcf")
+  all_plots <- c("km", "km_groups", "coxsnell", "cs_hist", "residuals", "quantiles", "mcf")
   rec <- isTRUE(x$recurrent)
   if (rec) by <- character(0) else if (is.null(by)) by <- default_groups(x)
   if (is.null(which)) {
@@ -80,7 +87,8 @@ plot.survres <- function(x, which = NULL, by = NULL, covariate = NULL, ask = FAL
       mcf = plot_mcf(x, ...),
       coxsnell = plot_coxsnell(x, ...),
       cs_hist = plot_cs_hist(x, ...),
-      residuals = plot_resid_vs(x, covariate = covariate, ...))
+      residuals = plot_martingale(x, covariate = covariate, ...),
+      quantiles = plot_resid_vs(x, covariate = covariate, ...))
   }
   invisible(x)
 }
@@ -237,4 +245,85 @@ plot_coxsnell <- function(x, level = 0.95, ...) {
 plot.sd_test <- function(x, ...) {
   message("This test has no plot of its own; plot() on the residuals (the survres object) shows the residual plots.")
   invisible(x)
+}
+
+## Martingale residuals against the linear predictor or a covariate, as in
+## Therneau, Grambsch & Fleming (1990). The smooth is a natural spline
+## regression of the residuals on z; its 95% pointwise band comes from a
+## bootstrap over subjects (so repeated rows of one subject move together).
+## Under a correct model the mean martingale residual is 0 at every z, so the
+## smooth should stay near the dashed zero line; it is drawn in red where the
+## band excludes 0.
+plot_martingale <- function(x, covariate = NULL, df = 4, nboot = 199, level = 0.95, xlab = NULL, ...) {
+  m <- x$martingale
+  if (is.null(covariate)) {
+    z <- x$risk; lab <- "Linear predictor (log H at median event time)"
+  } else if (is.character(covariate)) {
+    z <- x$data[[covariate]][x$first_row]; lab <- covariate
+  } else {
+    z <- covariate; lab <- deparse(substitute(covariate))
+  }
+  if (!is.null(xlab)) lab <- xlab
+  cl <- if (isTRUE(x$recurrent)) x$subject else seq_along(m)
+  ok <- is.finite(z) & is.finite(m)
+  z <- z[ok]; m <- m[ok]; cl <- cl[ok]
+  xs <- seq(min(z), max(z), length.out = 100)
+  out <- list(any_outside = FALSE)
+  if (length(unique(z)) > df + 1) {
+    bz <- suppressWarnings(splines::ns(z, df = df))
+    X <- cbind(1, bz); Xs <- cbind(1, stats::predict(bz, xs))
+  } else {
+    X <- cbind(1, z); Xs <- cbind(1, xs)
+  }
+  ## per-subject cross products make each bootstrap refit cheap
+  g <- match(cl, unique(cl)); G <- max(g)
+  XtX <- lapply(split(seq_along(m), g), function(i) crossprod(X[i, , drop = FALSE]))
+  Xty <- rowsum(X * m, g, reorder = TRUE)
+  solve_b <- function(w) {
+    A <- Reduce(`+`, Map(`*`, XtX, w)); b <- colSums(Xty * w)
+    tryCatch(solve(A, b), error = function(e) qr.solve(A, b))
+  }
+  yhat <- as.numeric(Xs %*% solve_b(rep(1, G)))
+  if (nboot > 0 && G > 5) {
+    bs <- with_seed(x$rseed, vapply(seq_len(nboot), function(b) {
+      w <- tabulate(sample.int(G, G, replace = TRUE), G)
+      as.numeric(Xs %*% solve_b(w))
+    }, numeric(length(xs))))
+    ## simultaneous band: the critical value is the `level` quantile of the
+    ## bootstrap curves' largest standardized deviation over the whole range
+    se <- pmax(apply(bs, 1, stats::sd), 1e-10)
+    cmax <- stats::quantile(apply(abs(bs - rowMeans(bs)) / se, 2, max), level)
+    lo <- yhat - cmax * se; hi <- yhat + cmax * se
+    bad <- lo > 0 | hi < 0
+    out$any_outside <- any(bad)
+  } else lo <- hi <- yhat
+  ## with many rows (e.g. hourly data) single residuals are mostly 0 or 1 and
+  ## hide the smooth, so the points are means within 25 bins of z instead
+  big <- length(m) > 2000
+  main <- if (is.null(covariate)) "Martingale residuals vs linear predictor" else sprintf("Martingale residuals vs %s", lab)
+  if (big) {
+    br <- unique(stats::quantile(z, seq(0, 1, length.out = 26)))
+    b <- cut(z, br, include.lowest = TRUE)
+    pz <- tapply(z, b, mean); pm <- tapply(m, b, mean)
+    yl <- range(c(pm, lo, hi, 0), na.rm = TRUE)
+    graphics::plot(pz, pm, pch = 16, cex = 0.8, col = "grey35", xlim = range(z), ylim = yl + c(-0.05, 0.05) * diff(yl),
+                   xlab = lab, ylab = "Martingale residual (mean per bin)", main = main, ...)
+  } else {
+    graphics::plot(z, m, pch = 16, cex = 0.6, col = "grey45", xlab = lab, ylab = "Martingale residual", main = main, ...)
+  }
+  graphics::abline(h = 0, lty = 2, col = "grey30")
+  if (nboot > 0 && G > 5)
+    graphics::polygon(c(xs, rev(xs)), c(lo, rev(hi)), col = grDevices::adjustcolor("#1f6fb4", 0.2), border = NA)
+  graphics::lines(xs, yhat, col = "#1f6fb4", lwd = 2)
+  if (out$any_outside) {
+    yo <- ifelse(bad, yhat, NA)
+    nb <- c(FALSE, bad[-length(bad)]) | c(bad[-1], FALSE)
+    yo[nb] <- yhat[nb]
+    graphics::lines(xs, yo, col = "firebrick", lwd = 2.5)
+  }
+  if (nboot > 0)
+    graphics::legend("topright", bty = "n", cex = 0.7, lty = c(1, 1, NA), lwd = c(2, 2.5, NA), pch = c(NA, NA, 15),
+                     pt.cex = 1.6, col = c("#1f6fb4", "firebrick", grDevices::adjustcolor("#1f6fb4", 0.2)),
+                     legend = c(if (big) "Smooth; points are bin means" else "Smooth (should stay at 0)", "Band misses 0", sprintf("%.0f%% simultaneous band", 100 * level)))
+  invisible(out)
 }

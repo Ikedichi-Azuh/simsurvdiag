@@ -61,7 +61,16 @@ plot(check_frailty(res_frailty))      # diagnostic 10
 draws the overall Kaplan–Meier with the model curve, Kaplan–Meier by each
 group, and the Cox–Snell plot. Without them it draws the overall
 Kaplan–Meier with the model curve, the Cox–Snell plot, a Cox–Snell histogram
-against the Exp(1) density, and residuals against fitted values.
+against the Exp(1) density, and martingale residuals against the linear
+predictor (a smooth with a 95% simultaneous band that should stay at 0;
+`plot(res, covariate = "age")` plots them against a covariate to check its
+functional form). The DHARMa-style quantile plot is still available with
+`which = "quantiles"`.
+
+For recurrent events recorded on a fixed grid (for example one row per
+hour), each event is placed at random within its row, since its exact time
+is unknown. Treating it as happening at the end of the row bends the
+Cox–Snell plot upwards even when the model is right.
 
 ## Examples
 

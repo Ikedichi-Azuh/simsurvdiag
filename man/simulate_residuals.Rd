@@ -12,6 +12,7 @@ simulate_residuals(
   id = NULL,
   censoring = c("km", "none"),
   parallel = FALSE,
+  interval = NULL,
   seed = NULL,
   progress = interactive()
 )
@@ -43,6 +44,15 @@ distribution; \code{"none"} leaves simulated times uncensored.}
 
 \item{parallel}{If \code{TRUE} and the future.apply package is installed, refits
 run with \code{\link[future.apply:future_lapply]{future.apply::future_lapply()}} under the user's \code{future::plan()}.}
+
+\item{interval}{For recurrent events: treat each event as known only to
+lie somewhere in its row, as with data recorded on a fixed grid (one row
+per hour, an event flagged for the hour). An event row's residual is
+then drawn uniformly between 0 and its predicted event probability,
+instead of being set to that probability, which would put every event
+at the end of its row and bend the Cox-Snell plot upwards for a correct
+model. \code{NULL} (default) switches it on when at least 90\% of the rows
+have the same length.}
 
 \item{seed}{Optional random seed.}
 

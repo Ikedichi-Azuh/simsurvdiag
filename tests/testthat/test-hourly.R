@@ -25,6 +25,7 @@ test_that("every function runs on an hourly recurrent LogN fit", {
   h <- hourly_fit()
   res <- simulate_residuals(h$fit, nsim = 0, seed = 1, progress = FALSE)
   expect_true(res$recurrent)
+  expect_true(res$interval)
   expect_equal(nrow(res$r), nrow(h$data))
   pdf(NULL); on.exit(grDevices::dev.off(), add = TRUE)
   expect_silent(plot(res))
