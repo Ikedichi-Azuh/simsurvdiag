@@ -56,7 +56,8 @@ diagnose <- function(fit, cluster = NULL, time = NULL, coords = NULL, level = 0.
     "13" = if (!is.null(coords)) list("Spatial autocorrelation", function() test_spatial(res, coords)),
     "14" = if (frail || !is.null(cluster)) list("Cluster dependence", function() test_cluster(res, cluster)),
     "15" = if (!frail) list("Influential observations", function() influence_survres(res)),
-    "16" = if (!rec) list("Concordance", function() concordance_index(res))
+    "16" = if (!rec) list("Concordance", function() concordance_index(res)),
+    "17" = if (rec) list("Event dependence", function() check_event_dependence(res))
   )
   steps <- Filter(Negate(is.null), steps)
   results <- list(); rows <- list()
@@ -67,7 +68,7 @@ diagnose <- function(fit, cluster = NULL, time = NULL, coords = NULL, level = 0.
   }
   summ <- do.call(rbind, rows)
   rownames(summ) <- NULL
-  skipped <- setdiff(as.character(1:16), names(steps))
+  skipped <- setdiff(as.character(c(1:16, if (rec) 17)), names(steps))
   structure(list(summary = summ, results = results, residuals = res, level = level,
                  skipped = skipped), class = "sd_diagnosis")
 }

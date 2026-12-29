@@ -4,7 +4,7 @@
 \alias{residuals.survres}
 \title{Extract residuals from a survres object}
 \usage{
-\method{residuals}{survres}(
+residuals.survres(
   object,
   type = c("uniform", "normal", "coxsnell", "martingale", "deviance"),
   all = FALSE,

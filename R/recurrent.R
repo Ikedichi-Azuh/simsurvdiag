@@ -176,3 +176,93 @@ plot_mcf <- function(res, npts = 100, ...) {
                    legend = c("Observed (Nelson-Aalen)", "Model"))
   invisible(data.frame(time = tt, expected = ex))
 }
+
+## Time since the subject's previous event (or since its first entry when
+## there is none) at the start of each row, and the number of previous events.
+event_history <- function(res) {
+  resp <- res$row_response
+  rs <- row_order(res$subject, resp)
+  ord <- rs$ord
+  s <- rs$sidx[ord]
+  ev_time <- ifelse(resp$status[ord] == 1, resp$time[ord], NA_real_)
+  entry <- stats::ave(resp$t0[ord], s, FUN = min)
+  ## last event time strictly before each row (carry forward within subject)
+  prev <- stats::ave(ev_time, s, FUN = function(v) {
+    out <- c(NA, v[-length(v)])
+    for (i in seq_along(out)[-1]) if (is.na(out[i])) out[i] <- out[i - 1]
+    out
+  })
+  since <- resp$t0[ord] - ifelse(is.na(prev), entry, prev)
+  nprev <- stats::ave(resp$status[ord], s, FUN = function(v) cumsum(v) - v)
+  out <- data.frame(since = numeric(length(ord)), nprev = numeric(length(ord)), first = logical(length(ord)))
+  out$since[ord] <- since
+  out$nprev[ord] <- nprev
+  out$first[ord] <- is.na(prev)
+  out
+}
+
+#' Check for event dependence in recurrent-event fits
+#'
+#' Events often cluster in time: risk is raised for a while after an event.
+#' A frailty only captures that some subjects have more events overall, not
+#' this short-term clustering. This check relates the normal-scale residuals
+#' of each interval to the time since the subject's previous event and to the
+#' number of previous events, with quantile-regression trend tests (spline
+#' in log time since the last event). Under the model there is no relation.
+#' `plot()` shows residuals against both, with the same simultaneous bands as
+#' the residuals-vs-fitted plot. A trend against the time since the last
+#' event points to event dependence; adding that time (for example
+#' `log1p(since)`) as a covariate usually fixes it. A trend against the
+#' number of previous events means busy subjects are predicted badly, which
+#' points to a frailty variance or distribution that does not match the data.
+#'
+#' @inheritParams test_uniformity
+#' @export
+check_event_dependence <- function(res) {
+  stopifnot(inherits(res, "survres"))
+  if (!isTRUE(res$recurrent)) stop("check_event_dependence() is for recurrent-event fits.", call. = FALSE)
+  h <- event_history(res)
+  x1 <- log1p(h$since)
+  x2 <- h$nprev
+  p_trend <- function(x) {
+    if (!requireNamespace("quantreg", quietly = TRUE) || length(unique(x)) < 3) return(NA_real_)
+    B <- if (length(unique(x)) > 5) suppressWarnings(splines::ns(x, df = 3)) else as.matrix(x)
+    pq <- vapply(seq_len(min(ncol(res$r), 5)), function(j) {
+      y <- res$r[, j]
+      f1 <- tryCatch(suppressWarnings(quantreg::rq(y ~ B, tau = 0.5)), error = function(e) NULL)
+      if (is.null(f1)) return(NA_real_)
+      ## joint Wald test of the spline coefficients (nid standard errors)
+      sm <- tryCatch(suppressWarnings(summary(f1, se = "nid", covariance = TRUE)), error = function(e) NULL)
+      if (is.null(sm) || is.null(sm$cov)) return(NA_real_)
+      b <- stats::coef(f1)[-1]; V <- sm$cov[-1, -1, drop = FALSE]
+      w <- tryCatch(drop(t(b) %*% solve(V, b)), error = function(e) NA_real_)
+      stats::pchisq(w, length(b), lower.tail = FALSE)
+    }, numeric(1))
+    cauchy_combine(pq[is.finite(pq)])
+  }
+  split_at_events <- length(unique(round(x1[!h$first], 8))) <= 2
+  tab <- data.frame(test = c("Median trend vs log(1 + time since last event)", "Median trend vs number of previous events"),
+                    p.value = c(if (split_at_events) NA_real_ else p_trend(x1), p_trend(x2)))
+  ## mean residual right after an event versus otherwise
+  short <- !h$first & h$since <= stats::quantile(h$since[!h$first], 0.1)
+  note <- if (split_at_events) {
+    "Rows run from event to event, so every interval starts at a previous event; time since the last event is then the interval itself and only the number of previous events is tested."
+  } else sprintf("Mean residual in the 10%% of intervals closest to a previous event: %.2f (overall %.2f).",
+                 mean(res$r[short, 1]), mean(res$r[, 1]))
+  out <- new_sd_test("Event dependence (recurrent events)", tab, cauchy_combine(tab$p.value[is.finite(tab$p.value)]),
+                     details = list(note = note), extra = h)
+  out$res <- res
+  class(out) <- c("sd_eventdep", class(out))
+  out
+}
+
+#' @export
+plot.sd_eventdep <- function(x, ...) {
+  op <- graphics::par(mfrow = c(1, 2), mar = c(4, 4, 2.5, 1))
+  on.exit(graphics::par(op))
+  h <- x$extra
+  if (length(unique(round(h$since[!h$first], 8))) > 2)
+    plot_resid_vs(x$res, covariate = log1p(h$since), xlab = "log(1 + time since previous event)", ...)
+  plot_resid_vs(x$res, covariate = h$nprev, xlab = "Number of previous events", ...)
+  invisible(x)
+}

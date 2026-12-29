@@ -54,3 +54,16 @@ test_that("frailty check runs on recurrent fits", {
   cf <- check_frailty(simulate_residuals(m$fit, nsim = 0, nrand = 2, seed = 1), nsim = 19)
   expect_gt(cf$p.value, 0.05)
 })
+
+test_that("event dependence check runs and is quiet for a correct model", {
+  m <- rec_fit(n = 150, seed = 6)
+  d2 <- survival::survSplit(Surv(start, stop, event) ~ ., data = m$data, cut = seq(0.5, 5, by = 0.5))
+  d2 <- d2[d2$stop - d2$start > 1e-6, ]
+  f <- rstpm2::stpm2(Surv(start, stop, event) ~ age + trt, data = d2, df = 3, cluster = "id",
+                     RandDist = "Gamma", recurrent = TRUE)
+  ed <- check_event_dependence(simulate_residuals(f, nsim = 0, nrand = 3, seed = 1))
+  expect_s3_class(ed, "sd_eventdep")
+  expect_gt(ed$p.value, 0.01)
+  pdf(NULL); on.exit(dev.off())
+  expect_silent(plot(ed))
+})

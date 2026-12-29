@@ -112,7 +112,7 @@ plot_cs_hist <- function(x, ...) {
                  lwd = c(NA, NA, 2), lty = c(NA, NA, 1))
 }
 
-plot_resid_vs <- function(x, covariate = NULL, nband = 99, level = 0.95, ...) {
+plot_resid_vs <- function(x, covariate = NULL, nband = 99, level = 0.95, xlab = NULL, ...) {
   r <- x$r[, 1]
   if (is.null(covariate)) {
     z <- x$risk; lab <- "Fitted value: log H(median event time | x)"
@@ -121,6 +121,7 @@ plot_resid_vs <- function(x, covariate = NULL, nband = 99, level = 0.95, ...) {
   } else {
     z <- covariate; lab <- deparse(substitute(covariate))
   }
+  if (!is.null(xlab)) lab <- xlab
   big <- length(r) > 2000
   graphics::plot(z, r, pch = 16, cex = if (big) 0.35 else 0.6,
                  col = if (big) grDevices::adjustcolor("grey30", min(0.5, 2000 / length(r) + 0.05)) else "grey45", xlab = lab, ylab = "Residual r (normal scale)",
@@ -174,10 +175,10 @@ quantile_lines <- function(z, r, taus) {
   if (requireNamespace("quantreg", quietly = TRUE) && length(unique(z)) > 5) {
     ## natural spline with 3 df: linear beyond the boundary knots, so the
     ## curves stay close to straight lines when the model fits
-    bz <- splines::ns(z, df = 3)
+    bz <- suppressWarnings(splines::ns(z, df = 3))
     nb <- stats::predict(bz, xs)
     q <- vapply(taus, function(tau) {
-      f <- quantreg::rq(r ~ bz, tau = tau)
+      f <- suppressWarnings(quantreg::rq(r ~ bz, tau = tau))
       as.numeric(cbind(1, nb) %*% stats::coef(f))
     }, numeric(length(xs)))
   } else {
