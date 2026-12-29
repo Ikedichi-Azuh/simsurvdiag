@@ -351,18 +351,21 @@ plot.sd_frailty <- function(x, ...) {
 test_temporal <- function(res, time, nperm = 999, df = 4) {
   stopifnot(inherits(res, "survres"))
   tv <- as.numeric(subject_values(res, time, "time"))
-  g <- factor(tv)
   ut <- sort(unique(tv))
-  dw <- function(r) {
-    a <- as.numeric(tapply(r, g, mean))
-    sum(diff(a)^2) / sum((a - mean(a))^2)
+  gi <- match(tv, ut)
+  cnt <- tabulate(gi, length(ut))
+  ## vectorized over columns: group means by calendar time, Durbin-Watson,
+  ## and R2 of a spline trend from one QR decomposition
+  Q <- qr(cbind(1, suppressWarnings(splines::ns(tv, df = df))))
+  stats2 <- function(R) {
+    R <- as.matrix(R)
+    A <- rowsum(R, gi, reorder = TRUE) / cnt
+    Am <- sweep(A, 2, colMeans(A))
+    dwv <- colSums(diff(A)^2) / colSums(Am^2)
+    Rm <- sweep(R, 2, colMeans(R))
+    r2 <- 1 - colSums(qr.resid(Q, R)^2) / colSums(Rm^2)
+    c(mean(dwv), mean(r2))
   }
-  B <- splines::ns(tv, df = df)
-  trend <- function(r) {
-    f <- stats::lm.fit(cbind(1, B), r)
-    1 - sum(f$residuals^2) / sum((r - mean(r))^2)
-  }
-  stats2 <- function(R) c(mean(apply(R, 2, dw)), mean(apply(R, 2, trend)))
   obs <- stats2(res$r)
   nperm_r <- min(res$nrand, 5)
   null <- with_seed(res$rseed, vapply(seq_len(nperm), function(b) {
@@ -391,7 +394,7 @@ plot.sd_temporal <- function(x, lag.max = 20, ...) {
                  main = sprintf("Residuals over calendar time (p = %s)", format.pval(x$p.value, digits = 2)), ...)
   graphics::lines(stats::lowess(tv[o], r[o], f = 0.3), col = "firebrick", lwd = 2)
   graphics::abline(h = 0, lty = 2)
-  a <- as.numeric(tapply(r, factor(tv), mean))
+  a <- as.numeric(rowsum(r, match(tv, sort(unique(tv))), reorder = TRUE)) / tabulate(match(tv, sort(unique(tv))))
   ac <- stats::acf(a, lag.max = lag.max, plot = FALSE)
   graphics::plot(ac$lag[-1], ac$acf[-1], type = "h", lwd = 2, xlab = "Lag (subjects in time order)",
                  ylab = "Autocorrelation", main = "Residual autocorrelation",

@@ -133,17 +133,25 @@ plot_resid_vs <- function(x, covariate = NULL, nband = 99, level = 0.95, xlab = 
   ## applied to standard normal draws at the observed fitted values.
   bands <- NULL
   if (nband > 0) {
-    sims <- with_seed(x$rseed, lapply(seq_len(nband), function(b)
-      quantile_lines(z, stats::rnorm(length(r)), taus)$q))
+    ## with many points the null curves are computed on a subsample of the
+    ## fitted values and their spread rescaled to the full sample size
+    zf <- z[is.finite(z) & is.finite(r)]
+    m <- min(length(zf), 5000)
+    sims <- with_seed(x$rseed, {
+      zs <- if (m < length(zf)) zf[sample.int(length(zf), m)] else zf
+      lapply(seq_len(nband), function(b) quantile_lines(zs, stats::rnorm(m), taus, xs = ql$x)$q)
+    })
+    shrink <- sqrt(m / length(zf))
     a <- (1 - level) / 2
     ## simultaneous bands: mean +/- c * sd, with c the `level` quantile of
     ## each simulated curve's largest standardized deviation, so a curve
     ## under the model stays entirely inside with probability `level`
     bands <- lapply(seq_along(taus), function(k) {
       qk <- vapply(sims, function(m) m[, k], numeric(length(ql$x)))
-      m <- rowMeans(qk); sdv <- pmax(apply(qk, 1, stats::sd), 1e-8)
-      cmax <- stats::quantile(apply(abs(qk - m) / sdv, 2, max), level)
-      list(lo = m - cmax * sdv, hi = m + cmax * sdv)
+      mu <- rowMeans(qk); sdv <- pmax(apply(qk, 1, stats::sd), 1e-8)
+      cmax <- stats::quantile(apply(abs(qk - mu) / sdv, 2, max), level)
+      mu <- stats::qnorm(taus[k]) + (mu - stats::qnorm(taus[k])) * shrink
+      list(lo = mu - cmax * sdv * shrink, hi = mu + cmax * sdv * shrink)
     })
     for (b in bands)
       graphics::polygon(c(ql$x, rev(ql$x)), c(b$lo, rev(b$hi)), col = grDevices::adjustcolor("#1f6fb4", 0.2),
@@ -151,11 +159,13 @@ plot_resid_vs <- function(x, covariate = NULL, nband = 99, level = 0.95, xlab = 
   }
   graphics::abline(h = stats::qnorm(taus), lty = 2, col = "grey30")
   ## curves are blue; the stretches outside their band are red
+  any_out <- FALSE
   for (k in seq_along(taus)) {
     y <- ql$q[, k]
     graphics::lines(ql$x, y, col = "#1f6fb4", lwd = 2)
     if (!is.null(bands)) {
       out <- y < bands[[k]]$lo | y > bands[[k]]$hi
+      any_out <- any_out || any(out)
       yo <- ifelse(out, y, NA)
       ## extend each red stretch to its neighbours so short runs are visible
       yo[c(FALSE, out[-length(out)]) | c(out[-1], FALSE)] <- y[c(FALSE, out[-length(out)]) | c(out[-1], FALSE)]
@@ -166,19 +176,21 @@ plot_resid_vs <- function(x, covariate = NULL, nband = 99, level = 0.95, xlab = 
     graphics::legend("topright", bty = "n", cex = 0.7, lty = c(1, 1, NA), lwd = c(2, 2.5, NA), pch = c(NA, NA, 15),
                      pt.cex = 1.6, col = c("#1f6fb4", "firebrick", grDevices::adjustcolor("#1f6fb4", 0.2)),
                      legend = c("Quartile curves", "Outside band", sprintf("%.0f%% simultaneous band (model)", 100 * level)))
+  invisible(list(any_outside = any_out))
 }
 
-quantile_lines <- function(z, r, taus) {
+quantile_lines <- function(z, r, taus, xs = NULL) {
   ok <- is.finite(z) & is.finite(r)
   z <- z[ok]; r <- r[ok]
-  xs <- seq(min(z), max(z), length.out = 100)
+  if (is.null(xs)) xs <- seq(min(z), max(z), length.out = 100)
+  meth <- if (length(r) > 5000) "fn" else "br"
   if (requireNamespace("quantreg", quietly = TRUE) && length(unique(z)) > 5) {
     ## natural spline with 3 df: linear beyond the boundary knots, so the
     ## curves stay close to straight lines when the model fits
-    bz <- suppressWarnings(splines::ns(z, df = 3))
+    bz <- suppressWarnings(splines::ns(z, df = 3, Boundary.knots = range(xs)))
     nb <- stats::predict(bz, xs)
     q <- vapply(taus, function(tau) {
-      f <- suppressWarnings(quantreg::rq(r ~ bz, tau = tau))
+      f <- suppressWarnings(quantreg::rq(r ~ bz, tau = tau, method = meth))
       as.numeric(cbind(1, nb) %*% stats::coef(f))
     }, numeric(length(xs)))
   } else {
@@ -219,4 +231,10 @@ plot_coxsnell <- function(x, level = 0.95, ...) {
   graphics::legend("topleft", bty = "n", cex = 0.75, lty = c(1, NA, 2), pch = c(NA, 15, NA), pt.cex = 1.8,
                    col = c("black", grDevices::adjustcolor("grey60", 0.35), "#1f6fb4"),
                    legend = c("Nelson-Aalen", sprintf("%.0f%% confidence band", 100 * level), "Exp(1): line of identity"))
+}
+
+#' @export
+plot.sd_test <- function(x, ...) {
+  message("This test has no plot of its own; plot() on the residuals (the survres object) shows the residual plots.")
+  invisible(x)
 }

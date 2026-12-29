@@ -151,7 +151,8 @@ test_distribution <- function(res) {
 }
 
 qr_slope_p <- function(y, x, tau) {
-  fit <- tryCatch(quantreg::rq(y ~ x, tau = tau), error = function(e) NULL)
+  fit <- tryCatch(suppressWarnings(quantreg::rq(y ~ x, tau = tau, method = if (length(y) > 5000) "fn" else "br")),
+                  error = function(e) NULL)
   if (is.null(fit)) return(NA_real_)
   s <- tryCatch(summary(fit, se = "nid")$coefficients, error = function(e) NULL,
                 warning = function(w) suppressWarnings(summary(fit, se = "nid")$coefficients))
