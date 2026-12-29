@@ -35,8 +35,9 @@
 #'   included); the fitted value is the log cumulative hazard at the median
 #'   event time. Smoothed 0.25, 0.5 and 0.75 quantile curves should follow the
 #'   dashed lines at their N(0, 1) targets, staying inside their shaded 95%
-#'   bands, obtained by applying the same smoother to standard normal draws at
-#'   the observed fitted values. Raw Cox-Snell or martingale
+#'   simultaneous bands, obtained by applying the same smoother to standard
+#'   normal draws at the observed fitted values. Stretches of a curve outside
+#'   its band are drawn in red. Raw Cox-Snell or martingale
 #'   residuals against fitted values are skewed and pulled down by censoring,
 #'   so they show patterns even for a correct model.
 #' * `"mcf"` (recurrent events, replaces `"km"`): the observed mean
@@ -124,23 +125,41 @@ plot_resid_vs <- function(x, covariate = NULL, nband = 99, level = 0.95, ...) {
   ## Band for each smoothed quantile curve under the model: the residuals are
   ## N(0, 1) and independent of the fitted value, so the same smoother is
   ## applied to standard normal draws at the observed fitted values.
+  bands <- NULL
   if (nband > 0) {
     sims <- with_seed(x$rseed, lapply(seq_len(nband), function(b)
       quantile_lines(z, stats::rnorm(length(r)), taus)$q))
     a <- (1 - level) / 2
-    for (k in seq_along(taus)) {
+    ## simultaneous bands: mean +/- c * sd, with c the `level` quantile of
+    ## each simulated curve's largest standardized deviation, so a curve
+    ## under the model stays entirely inside with probability `level`
+    bands <- lapply(seq_along(taus), function(k) {
       qk <- vapply(sims, function(m) m[, k], numeric(length(ql$x)))
-      lo <- apply(qk, 1, stats::quantile, a); hi <- apply(qk, 1, stats::quantile, 1 - a)
-      graphics::polygon(c(ql$x, rev(ql$x)), c(lo, rev(hi)), col = grDevices::adjustcolor("#1f6fb4", 0.2),
+      m <- rowMeans(qk); sdv <- pmax(apply(qk, 1, stats::sd), 1e-8)
+      cmax <- stats::quantile(apply(abs(qk - m) / sdv, 2, max), level)
+      list(lo = m - cmax * sdv, hi = m + cmax * sdv)
+    })
+    for (b in bands)
+      graphics::polygon(c(ql$x, rev(ql$x)), c(b$lo, rev(b$hi)), col = grDevices::adjustcolor("#1f6fb4", 0.2),
                         border = NA)
-    }
   }
   graphics::abline(h = stats::qnorm(taus), lty = 2, col = "grey30")
-  for (k in seq_along(taus)) graphics::lines(ql$x, ql$q[, k], col = "firebrick", lwd = 2)
+  ## curves are dark grey; the stretches outside their band are red
+  for (k in seq_along(taus)) {
+    y <- ql$q[, k]
+    graphics::lines(ql$x, y, col = "grey15", lwd = 2)
+    if (!is.null(bands)) {
+      out <- y < bands[[k]]$lo | y > bands[[k]]$hi
+      yo <- ifelse(out, y, NA)
+      ## extend each red stretch to its neighbours so short runs are visible
+      yo[c(FALSE, out[-length(out)]) | c(out[-1], FALSE)] <- y[c(FALSE, out[-length(out)]) | c(out[-1], FALSE)]
+      graphics::lines(ql$x, yo, col = "firebrick", lwd = 2.5)
+    }
+  }
   if (nband > 0)
-    graphics::legend("topright", bty = "n", cex = 0.7, lty = c(1, NA), pch = c(NA, 15), pt.cex = 1.6,
-                     col = c("firebrick", grDevices::adjustcolor("#1f6fb4", 0.2)),
-                     legend = c("Quartile curves", sprintf("%.0f%% band under the model", 100 * level)))
+    graphics::legend("topright", bty = "n", cex = 0.7, lty = c(1, 1, NA), lwd = c(2, 2.5, NA), pch = c(NA, NA, 15),
+                     pt.cex = 1.6, col = c("grey15", "firebrick", grDevices::adjustcolor("#1f6fb4", 0.2)),
+                     legend = c("Quartile curves", "Outside band", sprintf("%.0f%% simultaneous band (model)", 100 * level)))
 }
 
 quantile_lines <- function(z, r, taus) {
