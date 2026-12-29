@@ -204,11 +204,12 @@ sd_refit.stpm2 <- function(fit, response, data = NULL, ...) {
   if (isTRUE(fit@frailty)) {
     clus <- fit@args$oldcluster
     if (is.null(clus)) clus <- fit@args$cluster
-    cl$cluster <- if (is.null(rows)) clus else clus[rows]
+    cl$cluster <- cluster_codes(if (is.null(rows)) clus else clus[rows])
   }
   cl[[1]] <- if (methods::is(fit, "pstpm2")) rstpm2::pstpm2 else rstpm2::stpm2
   newfit <- tryCatch(suppressWarnings(eval(cl, envir = list(), enclos = env)),
                      error = function(e) NULL)
+  if (!is.null(newfit) && isTRUE(fit@frailty) && !isTRUE(newfit@frailty)) newfit <- NULL
   newfit
 }
 #' @export

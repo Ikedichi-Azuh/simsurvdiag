@@ -49,3 +49,13 @@ test_that("spatial test detects a spatial field", {
   expect_equal(test_spatial(r1, as.matrix(bad$data[, c("x", "y")]), nperm = 199)$table$statistic,
                t1$table$statistic)
 })
+
+test_that("refits of a frailty fit keep the frailty", {
+  d <- sim_cohort(400, frailty_var = 0.5, n_hospital = 20, seed = 8)
+  fg <- rstpm2::stpm2(Surv(time, status) ~ age + trt, data = d, df = 3, cluster = d$hospital, RandDist = "Gamma")
+  nf <- sd_refit(fg, sd_response(fg))
+  expect_true(isTRUE(nf@frailty))
+  expect_true("logtheta" %in% names(nf@fullcoef))
+  m2 <- refit_call(fg, RandDist = "LogN")
+  expect_true(isTRUE(m2@frailty))
+})

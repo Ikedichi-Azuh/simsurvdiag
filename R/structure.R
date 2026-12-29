@@ -26,7 +26,8 @@ refit_call <- function(fit, data = sd_data(fit), formula = NULL, ...) {
   cl$subset <- NULL
   extra <- list(...)
   for (nm in names(extra)) cl[[nm]] <- extra[[nm]]
-  if (isTRUE(fit@frailty)) cl$cluster <- fit@args$cluster
+  if (isTRUE(fit@frailty) && !"cluster" %in% names(extra)) cl$cluster <- fit@args$cluster
+  if (!is.null(cl$cluster)) cl$cluster <- cluster_codes(cl$cluster)
   op <- options(try.outFile = nullfile())
   on.exit(options(op))
   out <- NULL
@@ -34,6 +35,10 @@ refit_call <- function(fit, data = sd_data(fit), formula = NULL, ...) {
                                         error = function(e) NULL))
   out
 }
+
+## rstpm2 silently fits without a frailty when the cluster is embedded in the
+## call as a factor object, so clusters are always passed as integer codes.
+cluster_codes <- function(x) as.integer(factor(x))
 
 ## Negative log-likelihood of a fit, NA when the fit failed or diverged.
 fit_nll <- function(fit) {

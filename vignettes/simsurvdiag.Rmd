@@ -192,16 +192,16 @@ shared within hospital.
 ```{r refit-frailty}
 fit3 <- stpm2(Surv(time, status) ~ age_c + I(age_c^2) + trt, data = d, df = 3,
               cluster = d$hospital, RandDist = "Gamma")
-res3 <- simulate_residuals(fit3, nsim = 0, nrand = 10, seed = 1)
+res3 <- simulate_residuals(fit3, nsim = 49, seed = 1)
 dx3 <- diagnose(res3, time = "entry_date", coords = c("x", "y"))
 dx3
 ```
 
-Refitting frailty models inside the simulations is not yet supported, so
-`nsim = 0` here and the tests use their analytical or permutation nulls.
-Several structural diagnostics (6–9, 11, 15) are also not yet available
-for frailty fits, which is why we checked the age effect before adding the
-frailty. Cluster dependence (14) is now judged conditional on each
+The simulations draw a new frailty for each hospital and refit the frailty
+model, so the p-values again account for estimation. The structural
+diagnostics 6–9 and 15 are not yet available for frailty fits, which is why
+we checked the age effect before adding the frailty. Diagnostic 11 is
+skipped by design: it tests for a frailty the model already has. Cluster dependence (14) is now judged conditional on each
 hospital's estimated frailty and no longer flags: the frailty has absorbed
 the differences between hospitals.
 
