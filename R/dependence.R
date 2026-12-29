@@ -110,7 +110,7 @@ test_cluster <- function(res, cluster = NULL) {
   ## For frailty fits, residuals conditional on the EB frailty.
   U <- if (frail) with_seed(res$rseed, randomize_u(1 - exp(-oe$E), oe$O, res$nrand)) else res$u
   Fobs <- mean(apply(U, 2, function(u) icc_F(stats::qnorm(u))))
-  if (has_refit_null(res) && !frail) {
+  if (has_refit_null(res) && !frail && is.null(res$sim$Flist)) {
     Es <- -log(1 - res$sim$Fsim)
     dnull <- vapply(seq_len(ncol(Es)), function(s) {
       o <- tapply(res$sim$Fstatus[, s], cl, sum); e <- tapply(Es[, s], cl, sum)
@@ -192,7 +192,7 @@ test_heterogeneity <- function(res, cluster = NULL) {
     Ok <- as.numeric(tapply(O, cl, sum)); Ek <- as.numeric(tapply(E, cl, sum))
     terms <- (Ok - Ek)^2 - Ok
     Tobs <- sum(terms)
-    if (has_refit_null(res)) {
+    if (has_refit_null(res) && is.null(res$sim$Flist)) {
       Es <- -log(1 - res$sim$Fsim)
       Tnull <- vapply(seq_len(ncol(Es)), function(s) {
         o <- tapply(res$sim$Fstatus[, s], cl, sum); e <- tapply(Es[, s], cl, sum)
@@ -231,9 +231,9 @@ test_heterogeneity <- function(res, cluster = NULL) {
 #' from data simulated under the fitted model, including its frailty
 #' distribution. Empirical Bayes estimates are shrunk, so they are never
 #' compared with the frailty distribution itself; comparing like with like
-#' avoids that bias. The statistic is the largest standardized gap between
-#' the sorted observed frailties and the mean sorted simulated frailties,
-#' with a Monte Carlo p-value. The fit with the other frailty distribution
+#' avoids that bias. The statistic is the Cramer-von Mises distance between
+#' the observed and the pooled simulated frailties, with a Monte Carlo
+#' p-value in which each simulated set is compared with the others. The fit with the other frailty distribution
 #' is also run and the AICs compared.
 #'
 #' @inheritParams test_uniformity
@@ -253,18 +253,26 @@ check_frailty <- function(res, nsim = 99) {
   grid <- logH_grid(fit, dat, resp)
   sub <- res$response
   zs <- vapply(seq_len(nsim), function(s) {
-    C <- draw_censoring(sub, nrow(sub), t0 = sub$t0)
-    x <- simulate_paths(fit, dat, resp, res$id, grid, C)
+    x <- if (isTRUE(res$recurrent)) {
+      simulate_recurrent(fit, dat, resp, res$subject, grid)
+    } else {
+      simulate_paths(fit, dat, resp, res$id, grid, draw_censoring(sub, nrow(sub), t0 = sub$t0))
+    }
     rows <- attr(x$data, "sd_rows")
     H <- grid_H(grid, rows, x$response$time) - grid_H(grid, rows, x$response$t0)
     Dk <- tapply(x$response$status, cl_row[rows], sum)
     Ak <- tapply(H, cl_row[rows], sum)
     sort(eb_frailty(as.numeric(Dk), as.numeric(Ak), fp$dist, fp$theta))
   }, numeric(length(z_obs)))
-  m <- rowMeans(zs); sdv <- apply(zs, 1, stats::sd)
-  stat <- function(z) max(abs(z - m) / sdv)
-  sobs <- stat(z_obs)
-  snull <- apply(zs, 2, stat)
+  ## Two-sample Cramer-von Mises distance between a set of frailties and the
+  ## pooled simulated ones; each simulated set is compared with the pool of
+  ## the others (leave one out), so observed and null statistics are alike.
+  cvm <- function(z, pool) {
+    Fz <- stats::ecdf(z); Fp <- stats::ecdf(pool)
+    mean((Fz(pool) - Fp(pool))^2)
+  }
+  sobs <- cvm(z_obs, c(zs))
+  snull <- vapply(seq_len(nsim), function(j) cvm(zs[, j], c(zs[, -j])), numeric(1))
   p <- mc_p(sobs, snull)
   other <- if (fp$dist == "Gamma") "LogN" else "Gamma"
   m2 <- refit_call(fit, RandDist = other)

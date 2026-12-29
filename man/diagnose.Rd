@@ -33,6 +33,13 @@ the fit has a frailty; frailty adequacy (10) for frailty fits; temporal
 (12) and spatial (13) autocorrelation when a calendar time or coordinates
 are given. A diagnostic that fails to run is reported, not fatal.
 }
+\details{
+For recurrent-event fits (\code{recurrent = TRUE}, or several events per
+subject with \code{id} given), residuals are per interval between events;
+survival calibration (4) and concordance (16) do not apply, and without
+a frailty the subject is used as the cluster for diagnostics 11 and 14,
+which then test whether a subject frailty is needed.
+}
 \examples{
 \donttest{
 d <- sim_cohort(400, seed = 1)

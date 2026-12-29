@@ -59,5 +59,9 @@ event time. Smoothed 0.25, 0.5 and 0.75 quantile curves should follow the
 dashed lines at their N(0, 1) targets. Raw Cox-Snell or martingale
 residuals against fitted values are skewed and pulled down by censoring,
 so they show patterns even for a correct model.
+\item \code{"mcf"} (recurrent events, replaces \code{"km"}): the observed mean
+cumulative number of events per subject (Nelson-Aalen) against the
+model's expected curve. For recurrent events each row (gap between
+events) has its own residual, conditional on the subject's history.
 }
 }

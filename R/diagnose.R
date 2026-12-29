@@ -7,6 +7,12 @@
 #' (12) and spatial (13) autocorrelation when a calendar time or coordinates
 #' are given. A diagnostic that fails to run is reported, not fatal.
 #'
+#' For recurrent-event fits (`recurrent = TRUE`, or several events per
+#' subject with `id` given), residuals are per interval between events;
+#' survival calibration (4) and concordance (16) do not apply, and without
+#' a frailty the subject is used as the cluster for diagnostics 11 and 14,
+#' which then test whether a subject frailty is needed.
+#'
 #' @param fit A fitted model (an `stpm2` or `pstpm2` object), or a `survres`
 #'   object from [simulate_residuals()] to reuse its simulations.
 #' @param cluster,time,coords Optional cluster identifier, calendar time and
@@ -31,11 +37,14 @@
 diagnose <- function(fit, cluster = NULL, time = NULL, coords = NULL, level = 0.05, ...) {
   res <- if (inherits(fit, "survres")) fit else simulate_residuals(fit, ...)
   frail <- !is.null(frailty_par(res$fit))
+  rec <- isTRUE(res$recurrent)
+  ## for recurrent events without a frailty, the subject is the natural cluster
+  if (rec && !frail && is.null(cluster)) cluster <- res$subject
   steps <- list(
     "1"  = list("Residual uniformity", function() test_uniformity(res)),
     "2"  = list("Residual distribution", function() test_distribution(res)),
     "3"  = list("Outliers", function() test_outliers(res)),
-    "4"  = list("Survival calibration", function() calibrate_survival(res)),
+    "4"  = if (!rec) list("Survival calibration", function() calibrate_survival(res)),
     "5"  = list("Cumulative hazard calibration", function() calibrate_cumhaz(res)),
     "6"  = if (!frail) list("Baseline hazard", function() check_baseline(res)),
     "7"  = if (!frail) list("Functional form", function() check_functional_form(res)),
@@ -47,7 +56,7 @@ diagnose <- function(fit, cluster = NULL, time = NULL, coords = NULL, level = 0.
     "13" = if (!is.null(coords)) list("Spatial autocorrelation", function() test_spatial(res, coords)),
     "14" = if (frail || !is.null(cluster)) list("Cluster dependence", function() test_cluster(res, cluster)),
     "15" = if (!frail) list("Influential observations", function() influence_survres(res)),
-    "16" = list("Concordance", function() concordance_index(res))
+    "16" = if (!rec) list("Concordance", function() concordance_index(res))
   )
   steps <- Filter(Negate(is.null), steps)
   results <- list(); rows <- list()
@@ -99,7 +108,10 @@ print.sd_diagnosis <- function(x, ...) {
   s <- x$summary
   cat("simsurvdiag: model diagnostics\n")
   res <- x$residuals
-  cat(sprintf("%d subjects, %d events; %d randomizations, %d simulations%s.\n\n", nrow(res$response),
+  units <- if (isTRUE(res$recurrent))
+    sprintf("Recurrent events: %d subjects, %d intervals", length(unique(res$subject)), nrow(res$response))
+  else sprintf("%d subjects", nrow(res$response))
+  cat(sprintf("%s, %d events; %d randomizations, %d simulations%s.\n\n", units,
               sum(res$response$status), res$nrand, res$nsim, if (isTRUE(res$refit)) " with refit" else ""))
   s$detail <- ifelse(nchar(s$detail) > 45, paste0(substr(s$detail, 1, 42), "..."), s$detail)
   out <- data.frame(`#` = s$diagnostic, Diagnostic = s$name,

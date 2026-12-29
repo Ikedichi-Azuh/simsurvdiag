@@ -101,6 +101,32 @@ plot(calibrate_survival(simulate_residuals(fit)))
 
 ![Calibration curves at three horizons for a misspecified model](man/figures/calibration.png)
 
+## Recurrent events
+
+Models for recurrent events on the calendar timescale, such as
+`stpm2(Surv(start, stop, event) ~ ..., cluster = "id", RandDist = "LogN", recurrent = TRUE)`,
+are supported. Each interval between events gets its own residual: the
+probability of the next event given the subject's history, which updates the
+estimate of their frailty (closed form for a gamma frailty, Gauss-Hermite
+integration for a lognormal one). Under a correct model these residuals are
+independent and uniform, so the same tests apply. Simulations draw a frailty
+per subject, generate whole event histories over each subject's observed
+follow-up and refit the model.
+
+```r
+data(bladder2, package = "survival")
+fit <- stpm2(Surv(start, stop, event) ~ rx + number + size, data = bladder2,
+             df = 3, cluster = "id", RandDist = "LogN", recurrent = TRUE)
+res <- simulate_residuals(fit)
+plot(res)       # observed vs expected mean number of events, Cox-Snell plots
+diagnose(res)
+```
+
+For a recurrent-event model without a frailty, pass `id`; `diagnose()` then
+uses the subject as the cluster, so diagnostics 11 and 14 test whether a
+subject frailty is needed. Survival calibration (4) and concordance (16)
+assume one event per subject and are skipped.
+
 ## Vignette
 
 `vignette("simsurvdiag")` works through a full analysis on simulated data:
@@ -120,6 +146,7 @@ every plot (including the semivariogram), and the fixed model. Install with
 | 5. Cumulative hazard calibration | done (`calibrate_cumhaz()`) |
 | 16. Harrell's and Uno's C | done (`concordance_index()`) |
 | All at once | done (`diagnose()`) |
+| Recurrent events (`recurrent = TRUE`) | done |
 | 6. Baseline hazard specification | done (`check_baseline()`) |
 | 7. Functional form of covariates | done (`check_functional_form()`) |
 | 8. Time-dependent covariate effects | done (`check_tvc()`) |

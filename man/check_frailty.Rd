@@ -17,8 +17,8 @@ compares the empirical Bayes frailties of the clusters with those obtained
 from data simulated under the fitted model, including its frailty
 distribution. Empirical Bayes estimates are shrunk, so they are never
 compared with the frailty distribution itself; comparing like with like
-avoids that bias. The statistic is the largest standardized gap between
-the sorted observed frailties and the mean sorted simulated frailties,
-with a Monte Carlo p-value. The fit with the other frailty distribution
+avoids that bias. The statistic is the Cramer-von Mises distance between
+the observed and the pooled simulated frailties, with a Monte Carlo
+p-value in which each simulated set is compared with the others. The fit with the other frailty distribution
 is also run and the AICs compared.
 }

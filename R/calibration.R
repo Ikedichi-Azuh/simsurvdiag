@@ -39,6 +39,7 @@ default_horizons <- function(res) {
 #' @export
 calibrate_survival <- function(res, times = NULL, groups = 10, df = 3) {
   stopifnot(inherits(res, "survres"))
+  no_recurrent(res, "calibrate_survival()")
   if (is.null(times)) times <- default_horizons(res)
   resp <- res$response
   rows <- list(); curves <- list(); grouped <- list()
@@ -226,6 +227,7 @@ plot.sd_cumhaz <- function(x, ...) {
 #' @export
 concordance_index <- function(res, horizon = NULL, tau = NULL) {
   stopifnot(inherits(res, "survres"))
+  no_recurrent(res, "concordance_index()")
   resp <- res$response
   if (is.null(horizon)) horizon <- stats::median(resp$time[resp$status == 1])
   if (is.null(tau)) tau <- unname(stats::quantile(resp$time, 0.9))
@@ -242,4 +244,9 @@ concordance_index <- function(res, horizon = NULL, tau = NULL) {
   new_sd_test("Concordance (diagnostic 16)", tab, NULL,
               details = list(note = sprintf("Risk ranked by predicted failure probability at t = %s.",
                                             format(signif(horizon, 3)))))
+}
+
+no_recurrent <- function(res, what) {
+  if (isTRUE(res$recurrent))
+    stop(what, " needs one event per subject and does not apply to recurrent events.", call. = FALSE)
 }

@@ -88,7 +88,7 @@ test_uniformity <- function(res) {
 
 null_note <- function(res) {
   if (has_refit_null(res))
-    sprintf("Null distribution: %d refitted simulations (parametric bootstrap).", ncol(res$sim$Fsim))
+    sprintf("Null distribution: %d refitted simulations (parametric bootstrap).", n_refit_null(res))
   else "Null distribution: known-parameter U(0,1), conservative because parameters were estimated. Use nsim > 0 with refit = TRUE for exact-size tests."
 }
 

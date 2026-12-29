@@ -35,6 +35,10 @@
 #'   dashed lines at their N(0, 1) targets. Raw Cox-Snell or martingale
 #'   residuals against fitted values are skewed and pulled down by censoring,
 #'   so they show patterns even for a correct model.
+#' * `"mcf"` (recurrent events, replaces `"km"`): the observed mean
+#'   cumulative number of events per subject (Nelson-Aalen) against the
+#'   model's expected curve. For recurrent events each row (gap between
+#'   events) has its own residual, conditional on the subject's history.
 #'
 #' @param x A `survres` object.
 #' @param which Panels to draw, by name. `NULL` picks the default page above.
@@ -45,14 +49,18 @@
 #' @param ... Passed to the panel plotting calls.
 #' @export
 plot.survres <- function(x, which = NULL, by = NULL, covariate = NULL, ask = FALSE, ...) {
-  all_plots <- c("km", "km_groups", "coxsnell", "cs_hist", "residuals")
-  if (is.null(by)) by <- default_groups(x)
+  all_plots <- c("km", "km_groups", "coxsnell", "cs_hist", "residuals", "mcf")
+  rec <- isTRUE(x$recurrent)
+  if (rec) by <- character(0) else if (is.null(by)) by <- default_groups(x)
   if (is.null(which)) {
-    which <- if (length(by)) c("km", "km_groups", "coxsnell") else c("km", "coxsnell", "cs_hist", "residuals")
+    which <- if (rec) c("mcf", "coxsnell", "cs_hist", "residuals")
+             else if (length(by)) c("km", "km_groups", "coxsnell") else c("km", "coxsnell", "cs_hist", "residuals")
   }
   if (is.numeric(which)) which <- all_plots[which]
   which <- match.arg(which, all_plots, several.ok = TRUE)
   if (!length(by)) which <- setdiff(which, "km_groups")
+  if (rec) which <- unique(sub("^km$", "mcf", which))
+  if (!rec) which <- setdiff(which, "mcf")
   panels <- unlist(lapply(which, function(w) if (w == "km_groups") paste0("km_groups:", by) else w))
   if (length(panels) > 1) {
     op <- graphics::par(mfrow = c(min(2, ceiling(length(panels) / 2)), 2), mar = c(4, 4, 2.5, 1),
@@ -64,6 +72,7 @@ plot.survres <- function(x, which = NULL, by = NULL, covariate = NULL, ask = FAL
       plot_km(x, by = sub("km_groups:", "", p, fixed = TRUE), ...)
     } else switch(p,
       km = plot_km(x, ...),
+      mcf = plot_mcf(x, ...),
       coxsnell = plot_coxsnell(x, ...),
       cs_hist = plot_cs_hist(x, ...),
       residuals = plot_resid_vs(x, covariate = covariate, ...))

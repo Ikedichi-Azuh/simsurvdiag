@@ -55,8 +55,13 @@ simulate_residuals <- function(fit, nrand = 20, nsim = 199, refit = TRUE, id = N
   if (nsim < 1) refit <- FALSE
   resp <- sd_response(fit)
   dat <- sd_data(fit)
+  if (methods::is(fit, "stpm2") && isTRUE(fit@args$recurrent) && is.null(id)) {
+    subj <- recurrent_subject(fit, NULL, dat, nrow(resp))
+    return(residuals_recurrent(fit, dat, resp, subj, nrand, nsim, refit, parallel))
+  }
   idv <- resolve_id(id, dat, nrow(resp), resp)
-  check_single_event(fit, idv, resp)
+  if (is_recurrent(fit, idv, resp))
+    return(residuals_recurrent(fit, dat, resp, idv, nrand, nsim, refit, parallel))
 
   rows <- residual_core(fit, dat, resp)
   sub <- aggregate_subjects(rows, resp, idv)
@@ -153,7 +158,10 @@ draw_censoring <- function(resp, m, t0 = 0) {
 print.survres <- function(x, ...) {
   resp <- x$response
   cat("Simulated residuals for a", class(x$fit)[1], "fit\n")
-  cat(sprintf("  %d subjects, %d events (%.0f%% censored)\n", nrow(resp), sum(resp$status),
+  if (isTRUE(x$recurrent)) {
+    cat(sprintf("  Recurrent events: %d subjects, %d intervals, %d events\n", length(unique(x$subject)),
+                nrow(resp), sum(resp$status)))
+  } else cat(sprintf("  %d subjects, %d events (%.0f%% censored)\n", nrow(resp), sum(resp$status),
               100 * mean(resp$status == 0)))
   cat(sprintf("  %d randomizations of censored residuals\n", x$nrand))
   if (x$nsim > 0)
@@ -209,18 +217,22 @@ with_seed <- function(seed, expr) {
   expr
 }
 
-has_refit_null <- function(res) !is.null(res$sim$Fsim) && ncol(res$sim$Fsim) > 0
+has_refit_null <- function(res) {
+  (!is.null(res$sim$Fsim) && ncol(res$sim$Fsim) > 0) || length(res$sim$Flist) > 0
+}
+n_refit_null <- function(res) if (length(res$sim$Flist)) length(res$sim$Flist) else ncol(res$sim$Fsim)
 
 ## Null distribution of a randomization-averaged statistic from refitted
 ## simulations: for each simulated data set, randomize its residuals `nrand`
 ## times exactly as for the observed data and average f() over draws.
 ## f returns a numeric vector; result is nsim x length(f()).
 null_avg_stat <- function(res, f) {
-  Fs <- res$sim$Fsim
-  st <- res$sim$Fstatus
+  L <- res$sim$Flist
+  if (is.null(L)) L <- lapply(seq_len(ncol(res$sim$Fsim)), function(s)
+    list(F = res$sim$Fsim[, s], status = res$sim$Fstatus[, s]))
   with_seed(res$rseed, {
-    out <- lapply(seq_len(ncol(Fs)), function(s) {
-      u <- randomize_u(Fs[, s], st[, s], res$nrand)
+    out <- lapply(L, function(x) {
+      u <- randomize_u(x$F, x$status, res$nrand)
       rowMeans(matrix(apply(u, 2, f), ncol = res$nrand))
     })
   })
@@ -230,15 +242,41 @@ null_avg_stat <- function(res, f) {
 ## Observed randomization-averaged statistic
 obs_avg_stat <- function(res, f) rowMeans(matrix(apply(res$u, 2, f), ncol = res$nrand))
 
-## The residuals are one per subject and assume at most one event each.
-## Recurrent-event data would give silently wrong results, so stop.
-check_single_event <- function(fit, idv, resp) {
-  rec <- methods::is(fit, "stpm2") && isTRUE(fit@args$recurrent)
-  multi <- any(tapply(resp$status, idv, sum) > 1)
-  if (rec || multi)
-    stop(if (rec) "The model was fitted with recurrent = TRUE. " else
-           "Some subjects have more than one event. ",
-         "Recurrent-event models are not supported yet: the residuals here assume ",
-         "at most one event per subject.", call. = FALSE)
-  invisible(TRUE)
+## Recurrent-event version of simulate_residuals(): one residual per row
+## (gap), simulations of whole event histories, refitted.
+residuals_recurrent <- function(fit, dat, resp, subj, nrand, nsim, refit, parallel) {
+  core <- recurrent_core(fit, dat, resp, subj)
+  u <- randomize_u(core$Fc, resp$status, nrand)
+  sim <- NULL
+  nfail <- 0L
+  refit <- refit && nsim > 0
+  if (refit) {
+    grid <- logH_grid(fit, dat, resp)
+    one <- function(s) {
+      x <- simulate_recurrent(fit, dat, resp, subj, grid)
+      nf <- sd_refit(fit, x$response, data = x$data)
+      if (is.null(nf)) return(NULL)
+      cc <- tryCatch(recurrent_core(nf, x$data, x$response, x$subj), error = function(e) NULL)
+      if (is.null(cc) || any(!is.finite(cc$Fc))) return(NULL)
+      list(F = cc$Fc, status = x$response$status)
+    }
+    lst <- if (parallel && requireNamespace("future.apply", quietly = TRUE)) {
+      future.apply::future_lapply(seq_len(nsim), one, future.seed = TRUE)
+    } else quiet_lapply(seq_len(nsim), one)
+    ok <- !vapply(lst, is.null, logical(1))
+    nfail <- sum(!ok)
+    if (nfail > 0) warning(nfail, " of ", nsim, " refits failed and were dropped.", call. = FALSE)
+    sim <- list(Flist = lst[ok])
+  }
+  n <- nrow(resp)
+  structure(list(
+    fit = fit, data = dat, row_response = resp, id = seq_len(n), subject = subj,
+    response = resp, first_row = seq_len(n),
+    u = u, r = stats::qnorm(u),
+    coxsnell = core$cs, martingale = core$mart, deviance = core$dev,
+    Fc = core$Fc, risk = core$risk,
+    sim = sim, refit = refit, rseed = sample.int(.Machine$integer.max, 1),
+    nrand = nrand, nsim = if (refit) nsim else 0L, nfail = nfail, censoring = "observed follow-up",
+    recurrent = TRUE
+  ), class = "survres")
 }
