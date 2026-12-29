@@ -36,13 +36,25 @@ conditional_H <- function(res) {
 ## conditional cumulative hazard A summed over the cluster.
 eb_frailty <- function(D, A, dist, theta) {
   if (dist == "Gamma") return((1 / theta + D) / (1 / theta + A))
-  gh <- gauss_hermite(40)
-  b <- sqrt(2 * theta) * gh$x
-  vapply(seq_along(D), function(k) {
-    lw <- log(gh$w) + D[k] * b - exp(b) * A[k]
-    m <- max(lw)
-    sum(exp(lw - m + b)) / sum(exp(lw - m))
-  }, numeric(1))
+  ## LogN: posterior mean of exp(b) by adaptive Gauss-Hermite (see
+  ## logn_predictive()); E[e^b] = E[e^b e^{-0 * e^b}] with one extra event
+  ## shifts the integrand, so compute the ratio directly.
+  b <- rep(0, length(D))
+  for (it in 1:50) {
+    g <- -b / theta + D - A * exp(b)
+    h <- -1 / theta - A * exp(b)
+    step <- g / h
+    b <- b - step
+    if (max(abs(step)) < 1e-10) break
+  }
+  sdv <- 1 / sqrt(1 / theta + A * exp(b))
+  gh <- gauss_hermite(20)
+  B <- b + sqrt(2) * outer(sdv, gh$x)
+  lw <- -B^2 / (2 * theta) + D * B - A * exp(B)
+  lw <- sweep(lw, 2, log(gh$w) + gh$x^2, "+")
+  m <- apply(lw, 1, max)
+  w <- exp(lw - m)
+  rowSums(w * exp(B)) / rowSums(w)
 }
 
 ## Gauss-Hermite nodes and weights (Golub-Welsch).

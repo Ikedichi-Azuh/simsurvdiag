@@ -31,17 +31,28 @@ recurrent_subject <- function(fit, id, dat, n) {
   seq_len(n)
 }
 
-## Gauss-Hermite posterior expectation for a LogN frailty: rows x nodes.
-logn_predictive <- function(Nprev, Aprev, dH, theta, K = 30) {
+## Predictive survival E[exp(-e^b dH) | history] for a LogN frailty
+## (b ~ N(0, theta)) given Nprev events and conditional cumulative hazard
+## Aprev before the row. Adaptive Gauss-Hermite: nodes are centred at the
+## posterior mode of b and scaled by its curvature, so the integral stays
+## accurate when many past events make the posterior narrow.
+logn_predictive <- function(Nprev, Aprev, dH, theta, K = 20) {
+  b <- rep(0, length(Nprev))
+  for (it in 1:50) {
+    g <- -b / theta + Nprev - Aprev * exp(b)
+    h <- -1 / theta - Aprev * exp(b)
+    step <- g / h
+    b <- b - step
+    if (max(abs(step)) < 1e-10) break
+  }
+  sdv <- 1 / sqrt(1 / theta + Aprev * exp(b))
   gh <- gauss_hermite(K)
-  b <- sqrt(2 * theta) * gh$x
-  eb <- exp(b)
-  lw <- outer(Nprev, b) - outer(Aprev, eb)
-  lw <- sweep(lw, 2, log(gh$w), "+")
+  B <- b + sqrt(2) * outer(sdv, gh$x)
+  lp <- -B^2 / (2 * theta) + Nprev * B - Aprev * exp(B)
+  lw <- sweep(lp, 2, log(gh$w) + gh$x^2, "+")
   m <- apply(lw, 1, max)
   w <- exp(lw - m)
-  num <- rowSums(w * exp(-outer(dH, eb)))
-  pmin(pmax(num / rowSums(w), 1e-300), 1)
+  pmin(pmax(rowSums(w * exp(-dH * exp(B))) / rowSums(w), 1e-300), 1)
 }
 
 ## Per-row residual quantities for recurrent data.
