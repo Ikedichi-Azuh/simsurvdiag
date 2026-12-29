@@ -432,7 +432,7 @@ test_spatial <- function(res, coords, W = NULL, nperm = 999) {
 
 #' @export
 plot.sd_spatial <- function(x, nbins = 10, nperm = 199, ...) {
-  op <- graphics::par(mfrow = c(1, 2), mar = c(4, 4, 2.5, 1))
+  op <- graphics::par(mfrow = c(1, 2), mar = c(5.5, 4, 2.5, 1))
   on.exit(graphics::par(op))
   xy <- x$extra$xy; r <- x$extra$r
   pal <- grDevices::hcl.colors(11, "Blue-Red 3")
@@ -440,20 +440,35 @@ plot.sd_spatial <- function(x, nbins = 10, nperm = 199, ...) {
   col <- pal[as.integer(cut(rc, seq(-2.5, 2.5, length.out = 12), include.lowest = TRUE))]
   graphics::plot(xy, pch = 21, bg = col, col = "grey30", cex = 0.4 + 0.5 * abs(rc), xlab = "x", ylab = "y",
                  main = sprintf("Residual map (p = %s)", format.pval(x$p.value, digits = 2)), asp = 1, ...)
+  graphics::legend("bottom", horiz = TRUE, bty = "n", cex = 0.75, inset = c(0, -0.33), xpd = NA, pch = 21,
+                   pt.bg = pal[c(1, 6, 11)], pt.cex = c(1.5, 0.5, 1.5),
+                   legend = c("Event later than predicted", "As predicted", "Event earlier than predicted"))
   D <- as.matrix(stats::dist(xy))
   ut <- upper.tri(D)
   d <- D[ut]
+  ## Read only up to half the largest distance: beyond it the pairs are
+  ## few and mostly corner to corner.
+  keep <- d <= max(d) / 2
+  ii <- row(D)[ut][keep]; jj <- col(D)[ut][keep]; d <- d[keep]
   br <- stats::quantile(d, seq(0, 1, length.out = nbins + 1))
   bin <- cut(d, unique(br), include.lowest = TRUE)
-  ii <- row(D)[ut]; jj <- col(D)[ut]
   semiv <- function(a) as.numeric(tapply((a[ii] - a[jj])^2 / 2, bin, mean))
   g0 <- semiv(r)
   gp <- with_seed(x$extra$seed, vapply(seq_len(nperm), function(b) semiv(r[sample.int(length(r))]),
                                        numeric(length(g0))))
   mid <- as.numeric(tapply(d, bin, mean))
   lo <- apply(gp, 1, stats::quantile, 0.025); hi <- apply(gp, 1, stats::quantile, 0.975)
-  graphics::plot(mid, g0, type = "b", pch = 16, ylim = range(c(g0, lo, hi)), xlab = "Distance",
-                 ylab = "Semivariance", main = "Residual semivariogram")
-  graphics::polygon(c(mid, rev(mid)), c(lo, rev(hi)), col = grDevices::adjustcolor("#1f6fb4", 0.2), border = NA)
+  flat <- stats::var(r)
+  out <- g0 < lo | g0 > hi
+  graphics::plot(mid, g0, type = "n", ylim = range(c(g0, lo, hi)) * c(0.97, 1.08), xlab = "Distance between subjects",
+                 ylab = "Dissimilarity of residuals", main = "Do neighbours have similar residuals?")
+  graphics::polygon(c(mid, rev(mid)), c(lo, rev(hi)), col = grDevices::adjustcolor("#1f6fb4", 0.25), border = NA)
+  graphics::abline(h = flat, lty = 2, col = "#1f6fb4")
+  graphics::lines(mid, g0)
+  graphics::points(mid, g0, pch = 16, col = ifelse(out, "firebrick", "black"))
+  graphics::legend("topright", bty = "n", cex = 0.75, inset = c(0, -0.02),
+                   legend = c("No spatial pattern (95% range)", "Outside band"),
+                   fill = c(grDevices::adjustcolor("#1f6fb4", 0.25), NA), border = c(NA, NA),
+                   pch = c(NA, 16), col = c(NA, "firebrick"))
   invisible(x)
 }
