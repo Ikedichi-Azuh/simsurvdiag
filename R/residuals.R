@@ -56,6 +56,7 @@ simulate_residuals <- function(fit, nrand = 20, nsim = 199, refit = TRUE, id = N
   resp <- sd_response(fit)
   dat <- sd_data(fit)
   idv <- resolve_id(id, dat, nrow(resp), resp)
+  check_single_event(fit, idv, resp)
 
   rows <- residual_core(fit, dat, resp)
   sub <- aggregate_subjects(rows, resp, idv)
@@ -228,3 +229,16 @@ null_avg_stat <- function(res, f) {
 
 ## Observed randomization-averaged statistic
 obs_avg_stat <- function(res, f) rowMeans(matrix(apply(res$u, 2, f), ncol = res$nrand))
+
+## The residuals are one per subject and assume at most one event each.
+## Recurrent-event data would give silently wrong results, so stop.
+check_single_event <- function(fit, idv, resp) {
+  rec <- methods::is(fit, "stpm2") && isTRUE(fit@args$recurrent)
+  multi <- any(tapply(resp$status, idv, sum) > 1)
+  if (rec || multi)
+    stop(if (rec) "The model was fitted with recurrent = TRUE. " else
+           "Some subjects have more than one event. ",
+         "Recurrent-event models are not supported yet: the residuals here assume ",
+         "at most one event per subject.", call. = FALSE)
+  invisible(TRUE)
+}

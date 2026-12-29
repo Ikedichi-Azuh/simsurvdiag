@@ -73,3 +73,9 @@ test_that("Cauchy combination behaves", {
   expect_lt(simsurvdiag:::cauchy_combine(c(1e-6, 0.5)), 1e-4)
   expect_true(is.na(simsurvdiag:::cauchy_combine(numeric())))
 })
+
+test_that("recurrent-event data are refused instead of giving wrong residuals", {
+  b <- survival::bladder2
+  f <- rstpm2::stpm2(Surv(start, stop, event) ~ rx + number, data = b, df = 2)
+  expect_error(simulate_residuals(f, id = "id", nsim = 0), "more than one event")
+})
