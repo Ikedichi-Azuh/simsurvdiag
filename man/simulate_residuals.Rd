@@ -12,7 +12,8 @@ simulate_residuals(
   id = NULL,
   censoring = c("km", "none"),
   parallel = FALSE,
-  seed = NULL
+  seed = NULL,
+  progress = interactive()
 )
 }
 \arguments{
@@ -44,6 +45,9 @@ distribution; \code{"none"} leaves simulated times uncensored.}
 run with \code{\link[future.apply:future_lapply]{future.apply::future_lapply()}} under the user's \code{future::plan()}.}
 
 \item{seed}{Optional random seed.}
+
+\item{progress}{Print the number of refits done and an estimated time
+left (sequential runs only).}
 }
 \value{
 An object of class \code{survres}.

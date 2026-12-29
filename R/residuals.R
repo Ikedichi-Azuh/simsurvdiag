@@ -37,6 +37,8 @@
 #'   rows, and simulation follows each subject's observed covariate path,
 #'   carrying the last row forward after the end of follow-up.
 #' @param seed Optional random seed.
+#' @param progress Print the number of refits done and an estimated time
+#'   left (sequential runs only).
 #' @return An object of class `survres`.
 #' @export
 #' @examples
@@ -49,7 +51,7 @@
 #' }
 simulate_residuals <- function(fit, nrand = 20, nsim = 199, refit = TRUE, id = NULL,
                                censoring = c("km", "none"), parallel = FALSE,
-                               seed = NULL) {
+                               seed = NULL, progress = interactive()) {
   censoring <- match.arg(censoring)
   if (!is.null(seed)) set.seed(seed)
   if (nsim < 1) refit <- FALSE
@@ -57,11 +59,11 @@ simulate_residuals <- function(fit, nrand = 20, nsim = 199, refit = TRUE, id = N
   dat <- sd_data(fit)
   if (methods::is(fit, "stpm2") && isTRUE(fit@args$recurrent) && is.null(id)) {
     subj <- recurrent_subject(fit, NULL, dat, nrow(resp))
-    return(residuals_recurrent(fit, dat, resp, subj, nrand, nsim, refit, parallel))
+    return(residuals_recurrent(fit, dat, resp, subj, nrand, nsim, refit, parallel, progress))
   }
   idv <- resolve_id(id, dat, nrow(resp), resp)
   if (is_recurrent(fit, idv, resp))
-    return(residuals_recurrent(fit, dat, resp, idv, nrand, nsim, refit, parallel))
+    return(residuals_recurrent(fit, dat, resp, idv, nrand, nsim, refit, parallel, progress))
 
   rows <- residual_core(fit, dat, resp)
   sub <- aggregate_subjects(rows, resp, idv)
@@ -90,7 +92,7 @@ simulate_residuals <- function(fit, nrand = 20, nsim = 199, refit = TRUE, id = N
       }
       lst <- if (parallel && requireNamespace("future.apply", quietly = TRUE)) {
         future.apply::future_lapply(seq_len(nsim), one, future.seed = TRUE)
-      } else quiet_lapply(seq_len(nsim), one)
+      } else quiet_lapply(seq_len(nsim), with_progress(one, nsim, progress))
       Fsim <- do.call(cbind, lst)
       ok <- colSums(is.na(Fsim)) == 0
       nfail <- sum(!ok)
@@ -207,6 +209,25 @@ quiet_lapply <- function(X, FUN) {
   out
 }
 
+## Wrap FUN so that each call reports progress on stderr (stdout is
+## captured to silence the model fitting functions).
+with_progress <- function(FUN, n, show) {
+  if (!isTRUE(show)) return(FUN)
+  start <- Sys.time()
+  force(n)
+  function(i, ...) {
+    out <- FUN(i, ...)
+    el <- as.numeric(difftime(Sys.time(), start, units = "secs"))
+    left <- el / i * (n - i)
+    fmt <- function(s) if (s >= 3600) sprintf("%.1f h", s / 3600) else if (s >= 60) sprintf("%.0f min", s / 60) else sprintf("%.0f s", s)
+    cat(sprintf("\rRefitting simulated data: %d of %d done, about %s left   ", i, n, fmt(left)),
+        file = stderr())
+    if (i == n) cat(sprintf("\rRefitting simulated data: %d of %d done in %s.            \n", n, n, fmt(el)),
+                    file = stderr())
+    out
+  }
+}
+
 ## Evaluate expr with a fixed seed, restoring the caller's RNG state.
 with_seed <- function(seed, expr) {
   old <- if (exists(".Random.seed", envir = globalenv())) get(".Random.seed", envir = globalenv()) else NULL
@@ -244,7 +265,7 @@ obs_avg_stat <- function(res, f) rowMeans(matrix(apply(res$u, 2, f), ncol = res$
 
 ## Recurrent-event version of simulate_residuals(): one residual per row
 ## (gap), simulations of whole event histories, refitted.
-residuals_recurrent <- function(fit, dat, resp, subj, nrand, nsim, refit, parallel) {
+residuals_recurrent <- function(fit, dat, resp, subj, nrand, nsim, refit, parallel, progress = FALSE) {
   core <- recurrent_core(fit, dat, resp, subj)
   u <- randomize_u(core$Fc, resp$status, nrand)
   sim <- NULL
@@ -262,7 +283,7 @@ residuals_recurrent <- function(fit, dat, resp, subj, nrand, nsim, refit, parall
     }
     lst <- if (parallel && requireNamespace("future.apply", quietly = TRUE)) {
       future.apply::future_lapply(seq_len(nsim), one, future.seed = TRUE)
-    } else quiet_lapply(seq_len(nsim), one)
+    } else quiet_lapply(seq_len(nsim), with_progress(one, nsim, progress))
     ok <- !vapply(lst, is.null, logical(1))
     nfail <- sum(!ok)
     if (nfail > 0) warning(nfail, " of ", nsim, " refits failed and were dropped.", call. = FALSE)

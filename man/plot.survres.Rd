@@ -46,7 +46,9 @@ the model). Time-varying groups use Simon-Makuch risk sets.
 marginal over the frailty for frailty fits). Under a correct model they
 behave as a censored Exp(1) sample, so their Nelson-Aalen cumulative
 hazard, plotted against r with censoring indicators carried over, should
-follow the line of identity.
+follow the line of identity. The shaded band is a pointwise confidence
+band (Aalen variance, log scale); the line leaving the band indicates
+lack of fit.
 \item \code{"cs_hist"}: histogram of Cox-Snell residuals with the Exp(1) density.
 A censored residual understates the subject's full residual, so each one
 has an independent Exp(1) draw added; by the memoryless property the
@@ -56,7 +58,10 @@ is shaded lighter.
 normal-scale randomized residuals (N(0, 1) under the model, censoring
 included); the fitted value is the log cumulative hazard at the median
 event time. Smoothed 0.25, 0.5 and 0.75 quantile curves should follow the
-dashed lines at their N(0, 1) targets. Raw Cox-Snell or martingale
+dashed lines at their N(0, 1) targets, staying inside their shaded 95\%
+simultaneous bands, obtained by applying the same smoother to standard
+normal draws at the observed fitted values. Stretches of a curve outside
+its band are drawn in red. Raw Cox-Snell or martingale
 residuals against fitted values are skewed and pulled down by censoring,
 so they show patterns even for a correct model.
 \item \code{"mcf"} (recurrent events, replaces \code{"km"}): the observed mean
