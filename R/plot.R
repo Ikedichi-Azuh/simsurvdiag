@@ -22,7 +22,9 @@
 #'   marginal over the frailty for frailty fits). Under a correct model they
 #'   behave as a censored Exp(1) sample, so their Nelson-Aalen cumulative
 #'   hazard, plotted against r with censoring indicators carried over, should
-#'   follow the line of identity.
+#'   follow the line of identity. The shaded band is a pointwise confidence
+#'   band (Aalen variance, log scale); the line leaving the band indicates
+#'   lack of fit.
 #' * `"cs_hist"`: histogram of Cox-Snell residuals with the Exp(1) density.
 #'   A censored residual understates the subject's full residual, so each one
 #'   has an independent Exp(1) draw added; by the memoryless property the
@@ -32,7 +34,9 @@
 #'   normal-scale randomized residuals (N(0, 1) under the model, censoring
 #'   included); the fitted value is the log cumulative hazard at the median
 #'   event time. Smoothed 0.25, 0.5 and 0.75 quantile curves should follow the
-#'   dashed lines at their N(0, 1) targets. Raw Cox-Snell or martingale
+#'   dashed lines at their N(0, 1) targets, staying inside their shaded 95%
+#'   bands, obtained by applying the same smoother to standard normal draws at
+#'   the observed fitted values. Raw Cox-Snell or martingale
 #'   residuals against fitted values are skewed and pulled down by censoring,
 #'   so they show patterns even for a correct model.
 #' * `"mcf"` (recurrent events, replaces `"km"`): the observed mean
@@ -104,7 +108,7 @@ plot_cs_hist <- function(x, ...) {
                  lwd = c(NA, NA, 2), lty = c(NA, NA, 1))
 }
 
-plot_resid_vs <- function(x, covariate = NULL, ...) {
+plot_resid_vs <- function(x, covariate = NULL, nband = 99, level = 0.95, ...) {
   r <- x$r[, 1]
   if (is.null(covariate)) {
     z <- x$risk; lab <- "Fitted value: log H(median event time | x)"
@@ -116,9 +120,27 @@ plot_resid_vs <- function(x, covariate = NULL, ...) {
   graphics::plot(z, r, pch = 16, cex = 0.6, col = "grey45", xlab = lab, ylab = "Residual r (normal scale)",
                  main = if (is.null(covariate)) "Residuals vs fitted values" else "Residuals vs covariate", ...)
   taus <- c(0.25, 0.5, 0.75)
-  graphics::abline(h = stats::qnorm(taus), lty = 2, col = "grey30")
   ql <- quantile_lines(z, r, taus)
+  ## Band for each smoothed quantile curve under the model: the residuals are
+  ## N(0, 1) and independent of the fitted value, so the same smoother is
+  ## applied to standard normal draws at the observed fitted values.
+  if (nband > 0) {
+    sims <- with_seed(x$rseed, lapply(seq_len(nband), function(b)
+      quantile_lines(z, stats::rnorm(length(r)), taus)$q))
+    a <- (1 - level) / 2
+    for (k in seq_along(taus)) {
+      qk <- vapply(sims, function(m) m[, k], numeric(length(ql$x)))
+      lo <- apply(qk, 1, stats::quantile, a); hi <- apply(qk, 1, stats::quantile, 1 - a)
+      graphics::polygon(c(ql$x, rev(ql$x)), c(lo, rev(hi)), col = grDevices::adjustcolor("#1f6fb4", 0.2),
+                        border = NA)
+    }
+  }
+  graphics::abline(h = stats::qnorm(taus), lty = 2, col = "grey30")
   for (k in seq_along(taus)) graphics::lines(ql$x, ql$q[, k], col = "firebrick", lwd = 2)
+  if (nband > 0)
+    graphics::legend("topright", bty = "n", cex = 0.7, lty = c(1, NA), pch = c(NA, 15), pt.cex = 1.6,
+                     col = c("firebrick", grDevices::adjustcolor("#1f6fb4", 0.2)),
+                     legend = c("Quartile curves", sprintf("%.0f%% band under the model", 100 * level)))
 }
 
 quantile_lines <- function(z, r, taus) {
@@ -147,13 +169,27 @@ quantile_lines <- function(z, r, taus) {
   list(x = xs, q = matrix(q, ncol = length(taus)))
 }
 
-plot_coxsnell <- function(x, ...) {
+plot_coxsnell <- function(x, level = 0.95, ...) {
   cs <- x$coxsnell
   d <- x$response$status
   km <- survival::survfit(survival::Surv(cs, d) ~ 1)
   H <- cumsum(km$n.event / km$n.risk)   # Nelson-Aalen estimate
+  ## Aalen variance and a log-transformed pointwise confidence band
+  se <- sqrt(cumsum(km$n.event / km$n.risk^2))
+  z <- stats::qnorm(1 - (1 - level) / 2)
+  lo <- ifelse(H > 0, H * exp(-z * se / pmax(H, 1e-12)), 0)
+  hi <- ifelse(H > 0, H * exp(z * se / pmax(H, 1e-12)), 0)
   lim <- c(0, max(c(km$time, H)))
-  graphics::plot(c(0, km$time), c(0, H), type = "s", xlim = lim, ylim = lim, xlab = "Cox-Snell residual",
+  graphics::plot(c(0, km$time), c(0, H), type = "n", xlim = lim, ylim = lim, xlab = "Cox-Snell residual",
                  ylab = "Nelson-Aalen cumulative hazard", main = "Cox-Snell plot", ...)
-  graphics::abline(0, 1, col = "grey40", lty = 2)
+  tt <- c(0, km$time)
+  xs <- rep(tt, each = 2)[-1]
+  ys_lo <- rep(c(0, lo), each = 2)[-(2 * length(tt))]
+  ys_hi <- pmin(rep(c(0, hi), each = 2)[-(2 * length(tt))], lim[2] * 1.05)
+  graphics::polygon(c(xs, rev(xs)), c(ys_lo, rev(ys_hi)), col = grDevices::adjustcolor("grey60", 0.35), border = NA)
+  graphics::lines(tt, c(0, H), type = "s")
+  graphics::abline(0, 1, col = "#1f6fb4", lty = 2)
+  graphics::legend("topleft", bty = "n", cex = 0.75, lty = c(1, NA, 2), pch = c(NA, 15, NA), pt.cex = 1.8,
+                   col = c("black", grDevices::adjustcolor("grey60", 0.35), "#1f6fb4"),
+                   legend = c("Nelson-Aalen", sprintf("%.0f%% confidence band", 100 * level), "Exp(1): line of identity"))
 }
