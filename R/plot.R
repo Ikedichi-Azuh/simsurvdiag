@@ -167,7 +167,9 @@ quantile_lines <- function(z, r, taus) {
   z <- z[ok]; r <- r[ok]
   xs <- seq(min(z), max(z), length.out = 100)
   if (requireNamespace("quantreg", quietly = TRUE) && length(unique(z)) > 5) {
-    bz <- splines::bs(z, df = 4)
+    ## natural spline with 3 df: linear beyond the boundary knots, so the
+    ## curves stay close to straight lines when the model fits
+    bz <- splines::ns(z, df = 3)
     nb <- stats::predict(bz, xs)
     q <- vapply(taus, function(tau) {
       f <- quantreg::rq(r ~ bz, tau = tau)
