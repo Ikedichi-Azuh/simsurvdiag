@@ -192,7 +192,9 @@ event_history <- function(res) {
     for (i in seq_along(out)[-1]) if (is.na(out[i])) out[i] <- out[i - 1]
     out
   })
-  since <- resp$t0[ord] - ifelse(is.na(prev), entry, prev)
+  ## overlapping or unsorted rows can put a previous event after a row's
+  ## start; such rows count as starting at the event
+  since <- pmax(resp$t0[ord] - ifelse(is.na(prev), entry, prev), 0)
   nprev <- stats::ave(resp$status[ord], s, FUN = function(v) cumsum(v) - v)
   out <- data.frame(since = numeric(length(ord)), nprev = numeric(length(ord)), first = logical(length(ord)))
   out$since[ord] <- since
@@ -225,10 +227,12 @@ check_event_dependence <- function(res) {
   x1 <- log1p(h$since)
   x2 <- h$nprev
   p_trend <- function(x) {
-    if (!requireNamespace("quantreg", quietly = TRUE) || length(unique(x)) < 3) return(NA_real_)
+    ok <- is.finite(x)
+    if (!requireNamespace("quantreg", quietly = TRUE) || length(unique(x[ok])) < 3) return(NA_real_)
+    x <- x[ok]
     B <- if (length(unique(x)) > 5) suppressWarnings(splines::ns(x, df = 3)) else as.matrix(x)
     pq <- vapply(seq_len(min(ncol(res$r), 5)), function(j) {
-      y <- res$r[, j]
+      y <- res$r[ok, j]
       f1 <- tryCatch(suppressWarnings(quantreg::rq(y ~ B, tau = 0.5)), error = function(e) NULL)
       if (is.null(f1)) return(NA_real_)
       ## joint Wald test of the spline coefficients (nid standard errors)
@@ -240,7 +244,7 @@ check_event_dependence <- function(res) {
     }, numeric(1))
     cauchy_combine(pq[is.finite(pq)])
   }
-  split_at_events <- length(unique(round(x1[!h$first], 8))) <= 2
+  split_at_events <- length(unique(round(x1[!h$first & is.finite(x1)], 8))) <= 2
   tab <- data.frame(test = c("Median trend vs log(1 + time since last event)", "Median trend vs number of previous events"),
                     p.value = c(if (split_at_events) NA_real_ else p_trend(x1), p_trend(x2)))
   ## mean residual right after an event versus otherwise
