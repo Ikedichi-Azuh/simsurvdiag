@@ -39,6 +39,10 @@ subject with \code{id} given), residuals are per interval between events;
 survival calibration (4) and concordance (16) do not apply, and without
 a frailty the subject is used as the cluster for diagnostics 11 and 14,
 which then test whether a subject frailty is needed.
+
+For frailty fits, baseline hazard (6) and time-dependent effects (8) need
+several refits of the model and are left out here, as is influence (15);
+run \code{\link[=check_baseline]{check_baseline()}} and \code{\link[=check_tvc]{check_tvc()}} on their own.
 }
 \examples{
 \donttest{

@@ -49,6 +49,58 @@ fit_nll <- function(fit) {
   m
 }
 
+## Empirical Bayes frailty of each data row's cluster (NULL without frailty).
+row_frailty <- function(res) {
+  fp <- frailty_par(res$fit)
+  if (is.null(fp)) return(NULL)
+  so <- subject_OE(res)
+  as.numeric(so$z[match(as.character(fp$cluster), names(so$z))])
+}
+
+## Functional form for frailty fits, without refits: observed minus expected
+## events (expected given each cluster's empirical Bayes frailty) regressed
+## on a natural spline of the covariate; under the model the mean is 0 at
+## every value, tested by a Wald test with variance robust to clustering.
+form_frailty <- function(res, vars, df) {
+  fit <- res$fit
+  dat <- res$data
+  if (is.null(vars))
+    vars <- Filter(function(v) is.numeric(dat[[v]]) && length(unique(dat[[v]])) > 5, model_vars(fit, dat))
+  so <- subject_OE(res)
+  m <- so$O - so$E
+  cl <- factor(frailty_par(fit)$cluster[res$first_row])
+  rows <- lapply(vars, function(v) {
+    z <- dat[[v]][res$first_row]
+    B <- suppressWarnings(splines::ns(z, df = df))
+    X <- cbind(1, B)
+    XtXi <- solve(crossprod(X))
+    b <- XtXi %*% crossprod(X, m)
+    e <- as.numeric(m - X %*% b)
+    Sg <- rowsum(X * e, cl, reorder = FALSE)
+    G <- nrow(Sg)
+    Vb <- XtXi %*% crossprod(Sg) %*% XtXi * G / max(G - 1, 1)
+    k <- seq_len(df) + 1
+    w <- tryCatch(as.numeric(t(b[k]) %*% solve(Vb[k, k], b[k])), error = function(err) NA_real_)
+    pq <- NA_real_
+    if (requireNamespace("quantreg", quietly = TRUE))
+      pq <- cauchy_combine(vapply(c(0.25, 0.5, 0.75), function(tau) curvature_p(res$r[, 1], z, tau), numeric(1)))
+    data.frame(term = v, df = df, Wald = w,
+               p.value = if (is.na(w)) NA_real_ else stats::pchisq(w, df, lower.tail = FALSE),
+               quantile_curvature_p = pq)
+  })
+  tab <- do.call(rbind, rows)
+  out <- new_sd_test("Functional form (diagnostic 7)", tab, cauchy_combine(tab$p.value),
+                     details = list(note = c(
+                       sprintf("Martingale residuals (expected events given each cluster's frailty) on a natural spline with %d df;", df),
+                       sprintf("Wald test robust to clustering (%d clusters). A small p-value means the covariate's shape is off.",
+                               nlevels(cl)))),
+                     extra = list())
+  out$res <- res
+  out$frailty <- TRUE
+  class(out) <- c("sd_form", class(out))
+  out
+}
+
 no_frailty <- function(fit, what) {
   if (isTRUE(fit@frailty)) stop(what, " is not available for frailty fits yet.", call. = FALSE)
 }
@@ -80,7 +132,6 @@ test_ph <- function(res, transform = c("km", "rank", "log", "identity")) {
   stopifnot(inherits(res, "survres"))
   transform <- match.arg(transform)
   fit <- res$fit
-  no_frailty(fit, "test_ph()")
   lt <- fit@Call$link.type
   if (!is.null(lt) && lt != "PH")
     warning("The fit does not use a PH link; the test checks constancy of the covariate effects on its scale.",
@@ -91,18 +142,31 @@ test_ph <- function(res, transform = c("km", "rank", "log", "identity")) {
   p <- ncol(X)
   ev <- which(resp$status == 1)
   tj <- resp$time[ev]
-  ## relative hazard of every row at every event time
-  has_tvc <- !is.null(fit@Call$tvc)
-  grid <- if (!has_tvc) logH_grid(fit, dat, resp) else NULL
+  ## relative hazard of every at-risk row at every event time, from one
+  ## prediction over all (row, event time) pairs
   n <- nrow(dat)
+  ## frailty fits: each row's relative hazard is scaled by its cluster's
+  ## empirical Bayes frailty, so risk sets are weighted conditionally
+  zr <- row_frailty(res)
+  risks <- lapply(tj, function(t) which(resp$t0 < t & resp$time >= t))
+  len <- lengths(risks)
+  if (sum(len) <= 2e6 || !is.null(fit@Call$tvc)) {
+    allr <- unlist(risks)
+    hz <- sd_predict(fit, dat[allr, , drop = FALSE], times = rep(tj, len), type = "hazard")
+  } else {
+    ## very many pairs (large cohorts): under PH the cumulative hazard on the
+    ## per-pattern grid gives the same relative weights more cheaply
+    grid <- logH_grid(fit, dat, resp)
+    hz <- unlist(lapply(seq_along(tj), function(j) grid_H(grid, risks[[j]], rep(tj[j], len[j]))))
+  }
+  if (!is.null(zr)) hz <- hz * zr[unlist(risks)]
+  grp <- rep(seq_along(tj), len)
   R <- matrix(0, length(ev), p)
   V <- array(0, c(p, p, length(ev)))
+  hz_l <- split(hz, grp)
   for (j in seq_along(ev)) {
-    t <- tj[j]
-    risk <- which(resp$t0 < t & resp$time >= t)
-    w <- if (!has_tvc) {
-      grid_H(grid, risk, rep(t, length(risk)))
-    } else sd_predict(fit, dat[risk, , drop = FALSE], times = rep(t, length(risk)), type = "hazard")
+    risk <- risks[[j]]
+    w <- hz_l[[as.character(j)]]
     w <- w / sum(w)
     Xr <- X[risk, , drop = FALSE]
     xbar <- colSums(Xr * w)
@@ -116,6 +180,21 @@ test_ph <- function(res, transform = c("km", "rank", "log", "identity")) {
       1 - stats::stepfun(km$time, c(1, km$surv))(tj)
     },
     rank = rank(tj), log = log(tj), identity = tj)
+  ## covariates that are the same for everyone at risk at each event time
+  ## (e.g. hour of day when all subjects share the calendar) carry no
+  ## information on time-varying effects: drop them, and any column that is
+  ## a linear combination of the others within risk sets
+  Ifull <- apply(V, c(1, 2), sum)
+  dg <- diag(Ifull)
+  ok <- dg > 1e-8 * max(dg)
+  if (any(ok)) {
+    sc <- 1 / sqrt(pmax(dg, 1e-300))
+    q <- qr(Ifull[ok, ok, drop = FALSE] * outer(sc[ok], sc[ok]), tol = 1e-7)
+    ok[ok] <- seq_len(sum(ok)) %in% q$pivot[seq_len(q$rank)]
+  }
+  dropped <- colnames(X)[!ok]
+  X <- X[, ok, drop = FALSE]; R <- R[, ok, drop = FALSE]; V <- V[ok, ok, , drop = FALSE]
+  p <- ncol(X)
   gc <- g - mean(g)
   U <- colSums(R * gc)
   Vu <- apply(V * rep(gc^2, each = p * p), c(1, 2), sum)
@@ -136,8 +215,11 @@ test_ph <- function(res, transform = c("km", "rank", "log", "identity")) {
   }, numeric(p)))
   scaled <- matrix(scaled, ncol = p, dimnames = list(NULL, colnames(X)))
   out <- new_sd_test("Proportional hazards (diagnostic 9)", tab, tab$p.value[nrow(tab)],
-                     details = list(note = sprintf("Time transform: %s. Schoenfeld-type residuals from the fitted model.",
-                                                   transform)),
+                     details = list(note = c(sprintf("Time transform: %s. Schoenfeld-type residuals from the fitted model%s.",
+                                                   transform, if (is.null(zr)) "" else
+                                                     ", risk sets weighted by empirical Bayes frailties"),
+                                    if (length(dropped)) paste0("Not testable (same for everyone at risk at each time, or redundant): ",
+                                                                paste(dropped, collapse = ", "), "."))),
                      extra = list(time = tj, g = g, scaled = scaled, beta = beta))
   class(out) <- c("sd_ph", class(out))
   out
@@ -190,7 +272,6 @@ plot.sd_ph <- function(x, terms = NULL, ...) {
 check_tvc <- function(res, vars = NULL, df = 1) {
   stopifnot(inherits(res, "survres"))
   fit <- res$fit
-  no_frailty(fit, "check_tvc()")
   dat <- res$data
   if (is.null(vars)) {
     vars <- Filter(function(v) is.numeric(dat[[v]]) || nlevels(factor(dat[[v]])) == 2, model_vars(fit, dat))
@@ -309,7 +390,7 @@ typical_row <- function(d) {
 check_functional_form <- function(res, vars = NULL, df = 3) {
   stopifnot(inherits(res, "survres"))
   fit <- res$fit
-  no_frailty(fit, "check_functional_form()")
+  if (!is.null(frailty_par(fit))) return(form_frailty(res, vars, df))
   dat <- res$data
   if (is.null(vars)) {
     vars <- Filter(function(v) is.numeric(dat[[v]]) && length(unique(dat[[v]])) > 5, model_vars(fit, dat))
@@ -360,6 +441,14 @@ curvature_p <- function(r, z, tau) {
 plot.sd_form <- function(x, ...) {
   res <- x$res
   vars <- x$table$term
+  if (isTRUE(x$frailty)) {
+    if (length(vars) > 1) {
+      op <- graphics::par(mfrow = c(ceiling(length(vars) / 2), min(2, length(vars))), mar = c(4, 4, 2.5, 1))
+      on.exit(graphics::par(op))
+    }
+    for (v in vars) plot_martingale(res, covariate = v, ...)
+    return(invisible(x))
+  }
   if (length(vars) > 1) {
     op <- graphics::par(mfrow = c(ceiling(length(vars) / 2), min(2, length(vars))), mar = c(4, 4, 2.5, 1))
     on.exit(graphics::par(op))
@@ -397,7 +486,6 @@ plot.sd_form <- function(x, ...) {
 check_baseline <- function(res, max_df = 6, bands = 6) {
   stopifnot(inherits(res, "survres"))
   fit <- res$fit
-  no_frailty(fit, "check_baseline()")
   cur <- fit@Call$df
   if (is.null(cur)) cur <- NA
   nev <- sum(res$response$status)

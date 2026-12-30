@@ -59,3 +59,13 @@ test_that("refits of a frailty fit keep the frailty", {
   m2 <- refit_call(fg, RandDist = "LogN")
   expect_true(isTRUE(m2@frailty))
 })
+
+test_that("functional form and PH checks work for frailty fits and detect misfit", {
+  skip_on_cran()
+  d <- sim_cohort(800, seed = 7, frailty_var = 0.5, frailty_dist = "lognormal", beta_age2 = 0.2)
+  d$hosp <- as.integer(factor(d$hospital))
+  f <- rstpm2::stpm2(Surv(time, status) ~ age + trt, data = d, df = 3, cluster = d$hosp, RandDist = "LogN")
+  r <- simulate_residuals(f, nsim = 0, nrand = 1, seed = 1, progress = FALSE)
+  expect_lt(check_functional_form(r, vars = "age")$p.value, 0.05)
+  expect_true(is.finite(test_ph(r)$p.value))
+})

@@ -41,5 +41,10 @@ test_that("every function runs on an hourly recurrent LogN fit", {
     expect_no_error(plot(o))
   }
   expect_error(calibrate_survival(res), "recurrent")
-  expect_error(test_ph(res), "frailty")
+  ph <- test_ph(res)
+  expect_true(all(is.finite(ph$table$p.value)))
+  ff <- check_functional_form(res)
+  expect_true(isTRUE(ff$frailty))
+  expect_true(all(ff$table$p.value >= 0 & ff$table$p.value <= 1))
+  expect_no_error(plot(ph)); expect_no_error(plot(ff))
 })

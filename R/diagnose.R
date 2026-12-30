@@ -13,6 +13,10 @@
 #' a frailty the subject is used as the cluster for diagnostics 11 and 14,
 #' which then test whether a subject frailty is needed.
 #'
+#' For frailty fits, baseline hazard (6) and time-dependent effects (8) need
+#' several refits of the model and are left out here, as is influence (15);
+#' run [check_baseline()] and [check_tvc()] on their own.
+#'
 #' @param fit A fitted model (an `stpm2` or `pstpm2` object), or a `survres`
 #'   object from [simulate_residuals()] to reuse its simulations.
 #' @param cluster,time,coords Optional cluster identifier, calendar time and
@@ -47,9 +51,9 @@ diagnose <- function(fit, cluster = NULL, time = NULL, coords = NULL, level = 0.
     "4"  = if (!rec) list("Survival calibration", function() calibrate_survival(res)),
     "5"  = list("Cumulative hazard calibration", function() calibrate_cumhaz(res)),
     "6"  = if (!frail) list("Baseline hazard", function() check_baseline(res)),
-    "7"  = if (!frail) list("Functional form", function() check_functional_form(res)),
+    "7"  = list("Functional form", function() check_functional_form(res)),
     "8"  = if (!frail) list("Time-dependent effects", function() check_tvc(res)),
-    "9"  = if (!frail) list("Proportional hazards", function() test_ph(res)),
+    "9"  = list("Proportional hazards", function() test_ph(res)),
     "10" = if (frail) list("Frailty distribution", function() check_frailty(res)),
     "11" = if (!frail) list("Unexplained heterogeneity", function() test_heterogeneity(res, cluster)),
     "12" = if (!is.null(time)) list("Temporal autocorrelation", function() test_temporal(res, time)),
@@ -122,7 +126,7 @@ print.sd_diagnosis <- function(x, ...) {
   nflag <- sum(s$result == "FLAG")
   cat(sprintf("\n%d of %d tests flagged at level %g.", nflag, sum(!is.na(s$p.value)), x$level))
   if (length(x$skipped))
-    cat(sprintf("\nNot run (not applicable, not yet available for frailty fits, or no data given): %s.",
+    cat(sprintf("\nNot run (not applicable, slow refits for frailty fits: run check_baseline() and check_tvc() yourself, or no data given): %s.",
                 paste(x$skipped, collapse = ", ")))
   cat("\nSee x$results[[\"<number>\"]] for details and plot() for the flagged diagnostics.\n")
   invisible(x)
