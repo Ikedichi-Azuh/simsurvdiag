@@ -181,7 +181,7 @@ plot_resid_vs <- function(x, covariate = NULL, nband = 99, level = 0.95, xlab = 
     }
   }
   if (nband > 0)
-    graphics::legend("topright", bty = "n", cex = 0.7, lty = c(1, 1, NA), lwd = c(2, 2.5, NA), pch = c(NA, NA, 15),
+    graphics::legend("topright", bty = "o", bg = grDevices::adjustcolor("white", 0.85), box.col = NA, cex = 0.7, lty = c(1, 1, NA), lwd = c(2, 2.5, NA), pch = c(NA, NA, 15),
                      pt.cex = 1.6, col = c("#1f6fb4", "firebrick", grDevices::adjustcolor("#1f6fb4", 0.2)),
                      legend = c("Quartile curves", "Outside band", sprintf("%.0f%% simultaneous band (model)", 100 * level)))
   invisible(list(any_outside = any_out))
@@ -309,7 +309,9 @@ plot_martingale <- function(x, covariate = NULL, df = 4, nboot = 199, level = 0.
     graphics::plot(pz, pm, pch = 16, cex = 0.8, col = "grey35", xlim = range(z), ylim = yl + c(-0.05, 0.05) * diff(yl),
                    xlab = lab, ylab = "Martingale residual (mean per bin)", main = main, ...)
   } else {
-    graphics::plot(z, m, pch = 16, cex = 0.6, col = "grey45", xlab = lab, ylab = "Martingale residual", main = main, ...)
+    ## headroom above the points so the legend does not sit on them
+    yl <- range(c(m, lo, hi), na.rm = TRUE); yl[2] <- yl[2] + 0.3 * diff(yl)
+    graphics::plot(z, m, pch = 16, cex = 0.6, col = "grey45", ylim = yl, xlab = lab, ylab = "Martingale residual", main = main, ...)
   }
   graphics::abline(h = 0, lty = 2, col = "grey30")
   if (nboot > 0 && G > 5)
@@ -322,7 +324,7 @@ plot_martingale <- function(x, covariate = NULL, df = 4, nboot = 199, level = 0.
     graphics::lines(xs, yo, col = "firebrick", lwd = 2.5)
   }
   if (nboot > 0)
-    graphics::legend("topright", bty = "n", cex = 0.7, lty = c(1, 1, NA), lwd = c(2, 2.5, NA), pch = c(NA, NA, 15),
+    graphics::legend("topright", bty = "o", bg = grDevices::adjustcolor("white", 0.85), box.col = NA, cex = 0.7, lty = c(1, 1, NA), lwd = c(2, 2.5, NA), pch = c(NA, NA, 15),
                      pt.cex = 1.6, col = c("#1f6fb4", "firebrick", grDevices::adjustcolor("#1f6fb4", 0.2)),
                      legend = c(if (big) "Smooth; points are bin means" else "Smooth (should stay at 0)", "Band misses 0", sprintf("%.0f%% simultaneous band", 100 * level)))
   invisible(out)
