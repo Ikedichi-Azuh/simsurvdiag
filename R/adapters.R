@@ -205,6 +205,9 @@ sd_refit.stpm2 <- function(fit, response, data = NULL, ...) {
     clus <- fit@args$oldcluster
     if (is.null(clus)) clus <- fit@args$cluster
     cl$cluster <- cluster_codes(if (is.null(rows)) clus else clus[rows])
+    ## start the frailty variance at the fitted value: rstpm2 otherwise gets
+    ## it from a coxph frailty fit, which fails on some data sets
+    if (is.null(cl$logtheta)) cl$logtheta <- unname(fit@fullcoef[["logtheta"]])
   }
   cl[[1]] <- if (methods::is(fit, "pstpm2")) rstpm2::pstpm2 else rstpm2::stpm2
   newfit <- tryCatch(suppressWarnings(eval(cl, envir = list(), enclos = env)),

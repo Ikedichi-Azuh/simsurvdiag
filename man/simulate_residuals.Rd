@@ -42,8 +42,11 @@ carrying the last row forward after the end of follow-up.}
 times from the reverse Kaplan-Meier estimate of the censoring
 distribution; \code{"none"} leaves simulated times uncensored.}
 
-\item{parallel}{If \code{TRUE} and the future.apply package is installed, refits
-run with \code{\link[future.apply:future_lapply]{future.apply::future_lapply()}} under the user's \code{future::plan()}.}
+\item{parallel}{Run the refits in parallel (needs the future.apply
+package). \code{TRUE} uses all cores but one, a number sets the number of
+workers. If you have set a \code{future::plan()} yourself it is used as is.
+Each worker holds its own copy of the data and model, so with large
+data sets choose fewer workers than cores if memory is short.}
 
 \item{interval}{For recurrent events: treat each event as known only to
 lie somewhere in its row, as with data recorded on a fixed grid (one row

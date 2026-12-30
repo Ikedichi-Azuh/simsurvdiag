@@ -69,3 +69,16 @@ test_that("functional form and PH checks work for frailty fits and detect misfit
   expect_lt(check_functional_form(r, vars = "age")$p.value, 0.05)
   expect_true(is.finite(test_ph(r)$p.value))
 })
+
+test_that("influence works for frailty fits by leaving out each cluster", {
+  skip_on_cran()
+  d <- sim_cohort(400, seed = 3, frailty_var = 0.5, frailty_dist = "lognormal", n_hospital = 6)
+  d$hosp <- as.integer(factor(d$hospital))
+  f <- rstpm2::stpm2(Surv(time, status) ~ age + trt, data = d, df = 3, cluster = d$hosp, RandDist = "LogN")
+  r <- simulate_residuals(f, nsim = 0, nrand = 1, seed = 1, progress = FALSE)
+  inf <- influence_survres(r, progress = FALSE)
+  expect_equal(nrow(inf$extra), 6)
+  expect_true(all(is.finite(inf$extra$cook)))
+  expect_true(all(inf$extra$theta_ratio > 0))
+  pdf(NULL); on.exit(grDevices::dev.off()); expect_no_error(plot(inf))
+})

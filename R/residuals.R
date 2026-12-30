@@ -28,8 +28,11 @@
 #' @param censoring How simulated data are censored: `"km"` draws censoring
 #'   times from the reverse Kaplan-Meier estimate of the censoring
 #'   distribution; `"none"` leaves simulated times uncensored.
-#' @param parallel If `TRUE` and the future.apply package is installed, refits
-#'   run with [future.apply::future_lapply()] under the user's `future::plan()`.
+#' @param parallel Run the refits in parallel (needs the future.apply
+#'   package). `TRUE` uses all cores but one, a number sets the number of
+#'   workers. If you have set a `future::plan()` yourself it is used as is.
+#'   Each worker holds its own copy of the data and model, so with large
+#'   data sets choose fewer workers than cores if memory is short.
 #' @param id Subject identifier for counting-process data (several rows per
 #'   subject, as with time-varying covariates in `Surv(start, stop, event)`):
 #'   a vector or the name of a column of the fitting data. Residuals are then
@@ -98,9 +101,7 @@ simulate_residuals <- function(fit, nrand = 20, nsim = 199, refit = TRUE, id = N
         if (is.null(core)) return(rep(NA_real_, nrow(sub$response)))
         aggregate_subjects(core, x$response, x$id)$Fc
       }
-      lst <- if (parallel && requireNamespace("future.apply", quietly = TRUE)) {
-        future.apply::future_lapply(seq_len(nsim), one, future.seed = TRUE)
-      } else quiet_lapply(seq_len(nsim), with_progress(one, nsim, progress))
+      lst <- run_refits(seq_len(nsim), one, parallel, progress)
       Fsim <- do.call(cbind, lst)
       ok <- colSums(is.na(Fsim)) == 0
       nfail <- sum(!ok)
@@ -224,7 +225,7 @@ quiet_lapply <- function(X, FUN) {
 
 ## Wrap FUN so that each call reports progress on stderr (stdout is
 ## captured to silence the model fitting functions).
-with_progress <- function(FUN, n, show) {
+with_progress <- function(FUN, n, show, what = "Refitting simulated data") {
   if (!isTRUE(show)) return(FUN)
   start <- Sys.time()
   force(n)
@@ -233,9 +234,9 @@ with_progress <- function(FUN, n, show) {
     el <- as.numeric(difftime(Sys.time(), start, units = "secs"))
     left <- el / i * (n - i)
     fmt <- function(s) if (s >= 3600) sprintf("%.1f h", s / 3600) else if (s >= 60) sprintf("%.0f min", s / 60) else sprintf("%.0f s", s)
-    cat(sprintf("\rRefitting simulated data: %d of %d done, about %s left   ", i, n, fmt(left)),
+    cat(sprintf("\r%s: %d of %d done, about %s left   ", what, i, n, fmt(left)),
         file = stderr())
-    if (i == n) cat(sprintf("\rRefitting simulated data: %d of %d done in %s.            \n", n, n, fmt(el)),
+    if (i == n) cat(sprintf("\r%s: %d of %d done in %s.            \n", what, n, n, fmt(el)),
                     file = stderr())
     out
   }
@@ -300,9 +301,7 @@ residuals_recurrent <- function(fit, dat, resp, subj, nrand, nsim, refit, parall
       if (is.null(cc) || any(!is.finite(cc$Fc))) return(NULL)
       list(F = cc$Fc, status = x$response$status)
     }
-    lst <- if (parallel && requireNamespace("future.apply", quietly = TRUE)) {
-      future.apply::future_lapply(seq_len(nsim), one, future.seed = TRUE)
-    } else quiet_lapply(seq_len(nsim), with_progress(one, nsim, progress))
+    lst <- run_refits(seq_len(nsim), one, parallel, progress)
     ok <- !vapply(lst, is.null, logical(1))
     nfail <- sum(!ok)
     if (nfail > 0) warning(nfail, " of ", nsim, " refits failed and were dropped.", call. = FALSE)
@@ -325,4 +324,30 @@ residuals_recurrent <- function(fit, dat, resp, subj, nrand, nsim, refit, parall
 on_fixed_grid <- function(resp) {
   len <- signif(resp$time - resp$t0, 6)
   length(len) > 20 && max(table(len)) >= 0.9 * length(len)
+}
+
+## Run refits sequentially (with progress) or in parallel with future.apply.
+## parallel = TRUE uses all cores but one; a number sets the workers. A plan
+## the user has set is respected; otherwise a multisession plan is set for
+## the call and restored afterwards.
+run_refits <- function(X, FUN, parallel = FALSE, progress = FALSE, what = "Refitting simulated data") {
+  n <- length(X)
+  use_par <- !isFALSE(parallel) && !identical(parallel, 0) && n > 1 &&
+    requireNamespace("future.apply", quietly = TRUE) && requireNamespace("future", quietly = TRUE)
+  if (!use_par) {
+    if (!isFALSE(parallel) && !requireNamespace("future.apply", quietly = TRUE))
+      message("Install the future.apply package to run refits in parallel; running them one at a time.")
+    return(quiet_lapply(seq_len(n), with_progress(function(i) FUN(X[[i]]), n, progress, what)))
+  }
+  if (inherits(future::plan(), "sequential")) {
+    w <- if (is.numeric(parallel)) as.integer(parallel) else max(1L, future::availableCores() - 1L)
+    w <- min(w, n)
+    oplan <- future::plan(future::multisession, workers = w)
+    on.exit(future::plan(oplan), add = TRUE)
+  } else w <- future::nbrOfWorkers()
+  if (isTRUE(progress)) message(sprintf("%s: %d refits on %d workers...", what, n, w))
+  t0 <- Sys.time()
+  out <- future.apply::future_lapply(X, FUN, future.seed = TRUE)
+  if (isTRUE(progress)) message(sprintf("%s: done in %s.", what, format(round(Sys.time() - t0))))
+  out
 }

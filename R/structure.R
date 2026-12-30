@@ -28,6 +28,8 @@ refit_call <- function(fit, data = sd_data(fit), formula = NULL, ...) {
   for (nm in names(extra)) cl[[nm]] <- extra[[nm]]
   if (isTRUE(fit@frailty) && !"cluster" %in% names(extra)) cl$cluster <- fit@args$cluster
   if (!is.null(cl$cluster)) cl$cluster <- cluster_codes(cl$cluster)
+  ## frailty variance starts at the fitted value (see sd_refit.stpm2)
+  if (isTRUE(fit@frailty) && is.null(cl$logtheta)) cl$logtheta <- unname(fit@fullcoef[["logtheta"]])
   op <- options(try.outFile = nullfile())
   on.exit(options(op))
   out <- NULL
@@ -558,12 +560,28 @@ plot.sd_baseline <- function(x, ...) {
 #' of the `k` most influential subjects to check the approximation.
 #'
 #' @inheritParams test_uniformity
+#' For frailty fits the likelihood does not split into subject terms, so
+#' each cluster (e.g. animal) is left out in turn and the model refitted
+#' exactly. Reported per cluster: the change in each covariate coefficient,
+#' that change in standard errors, the change in the frailty variance, and
+#' Cook's distance \eqn{D = \Delta\beta^\top V^{-1} \Delta\beta / p}, flagged
+#' above \eqn{4/G} (G clusters). Clusters beyond `max_clusters` (largest
+#' event counts first) are not refitted.
+#'
+#' For recurrent-event fits without a frailty, influence is summed per
+#' subject.
+#'
 #' @param exact Number of top subjects to refit exactly.
+#' @param max_clusters Frailty fits: most clusters to refit.
+#' @param parallel Frailty fits: refit with future.apply when installed.
+#' @param progress Frailty fits: print refit progress.
 #' @export
-influence_survres <- function(res, exact = 0) {
+influence_survres <- function(res, exact = 0, max_clusters = 30, parallel = FALSE,
+                              progress = interactive()) {
   stopifnot(inherits(res, "survres"))
   fit <- res$fit
-  no_frailty(fit, "influence_survres()")
+  if (!is.null(frailty_par(fit)))
+    return(influence_frailty(res, max_clusters = max_clusters, parallel = parallel, progress = progress))
   dat <- res$data
   resp <- res$row_response
   cf <- fit@fullcoef
@@ -585,12 +603,13 @@ influence_survres <- function(res, exact = 0) {
     (ll_rows(f1) - ll_rows(f2)) / (2 * hstep)
   }, numeric(nrow(dat)))
   Urow <- matrix(Urow, ncol = length(nm), dimnames = list(NULL, nm))
-  sid <- match(res$id, unique(res$id))
+  unit <- if (isTRUE(res$recurrent)) res$subject else res$id
+  sid <- match(unit, unique(unit))
   U <- rowsum(Urow, sid, reorder = TRUE)
   dfb <- -U %*% V
   LD <- rowSums((U %*% V) * U)
   p <- length(nm)
-  ids <- unique(res$id)
+  ids <- unique(unit)
   ## rule of thumb as for Cook's distance (D = LD / p > 4 / n)
   cut <- 4 * p / length(ids)
   tab <- data.frame(id = ids, LD = LD, flagged = LD > cut)
@@ -601,7 +620,7 @@ influence_survres <- function(res, exact = 0) {
   if (exact > 0) {
     top <- utils::head(tab$id, exact)
     ex <- t(vapply(top, function(i) {
-      keep <- res$id != i
+      keep <- unit != i
       d <- dat[keep, , drop = FALSE]
       m <- refit_call(fit, data = d)
       if (is.null(m)) return(rep(NA_real_, length(covs)))
@@ -625,10 +644,75 @@ influence_survres <- function(res, exact = 0) {
 plot.sd_influence <- function(x, label = 5, ...) {
   tab <- x$by_subject
   k <- seq_len(nrow(tab))
-  graphics::plot(k, tab$LD, type = "h", col = ifelse(tab$flagged, "firebrick", "grey50"), xlab = "Subject",
-                 ylab = "Likelihood displacement", main = "Influence by subject", ...)
+  cook <- isTRUE(x$cook)
+  graphics::plot(k, tab$LD, type = "h", lwd = if (cook) 3 else 1, col = ifelse(tab$flagged, "firebrick", "grey50"),
+                 xlab = if (cook) "Cluster" else "Subject",
+                 ylab = if (cook) "Cook's distance (leave-one-out refit)" else "Likelihood displacement",
+                 main = if (cook) "Influence by cluster" else "Influence by subject",
+                 ylim = c(0, max(c(tab$LD, x$cut), na.rm = TRUE) * 1.1), ...)
   graphics::abline(h = x$cut, lty = 2, col = "grey30")
   top <- utils::head(order(-tab$LD), label)
   graphics::text(k[top], tab$LD[top], labels = tab$id[top], pos = 3, cex = 0.75, xpd = TRUE)
   invisible(x)
+}
+
+## Leave-one-cluster-out refits for frailty fits.
+influence_frailty <- function(res, max_clusters = 30, parallel = FALSE, progress = FALSE) {
+  fit <- res$fit
+  fp <- frailty_par(fit)
+  dat <- res$data
+  cl <- fp$cluster
+  cf <- fit@fullcoef
+  covs <- intersect(colnames(covariate_matrix(fit, dat)), names(cf))
+  V <- as.matrix(stats::vcov(fit))[covs, covs, drop = FALSE]
+  se <- sqrt(diag(V))
+  ev <- tapply(res$row_response$status, cl, sum)
+  ids <- names(sort(-ev))
+  ids <- ids[order(-ev[ids])]
+  skipped <- character(0)
+  if (length(ids) > max_clusters) { skipped <- ids[-seq_len(max_clusters)]; ids <- ids[seq_len(max_clusters)] }
+  one <- function(i) {
+    keep <- as.character(cl) != i
+    m <- refit_call(fit, data = dat[keep, , drop = FALSE], cluster = cl[keep])
+    if (is.null(m) || is.na(fit_nll(m))) return(rep(NA_real_, length(covs) + 1))
+    c(m@fullcoef[covs] - cf[covs], m@fullcoef[["logtheta"]] - cf[["logtheta"]])
+  }
+  out <- run_refits(as.list(ids), one, parallel, progress, what = "Refitting without each cluster")
+  D <- matrix(unlist(out), ncol = length(covs) + 1, byrow = TRUE)
+  db <- D[, seq_along(covs), drop = FALSE]
+  p <- length(covs)
+  cook <- vapply(seq_len(nrow(db)), function(k)
+    if (anyNA(db[k, ])) NA_real_ else as.numeric(t(db[k, ]) %*% solve(V, db[k, ])) / p, numeric(1))
+  G <- length(unique(cl))
+  cut <- 4 / G
+  tab <- data.frame(id = ids, events = as.numeric(ev[ids]), cook = cook, flagged = !is.na(cook) & cook > cut,
+                    theta_ratio = exp(D[, ncol(D)]))
+  tab <- cbind(tab, stats::setNames(as.data.frame(db), paste0("dfbeta.", covs)),
+               stats::setNames(as.data.frame(sweep(db, 2, se, "/")), paste0("dfbetas.", covs)))
+  tab <- tab[order(-tab$cook), , drop = FALSE]
+  rownames(tab) <- NULL
+  nfail <- sum(is.na(tab$cook))
+  shown <- tab[, c("id", "events", "cook", "flagged", "theta_ratio"), drop = FALSE]
+  if (p) {
+    big <- apply(abs(tab[, paste0("dfbetas.", covs), drop = FALSE]), 1, function(z)
+      if (all(is.na(z))) NA_character_ else covs[which.max(z)])
+    shown$largest_change <- big
+    shown$in_SE <- apply(abs(tab[, paste0("dfbetas.", covs), drop = FALSE]), 1, function(z)
+      if (all(is.na(z))) NA_real_ else max(z))
+  }
+  out <- new_sd_test("Influential clusters (diagnostic 15)", utils::head(shown, 10), NULL,
+                     details = list(note = c(
+                       sprintf("Each of %d clusters left out and the model refitted. %d with Cook's distance above %.3g (4/G).",
+                               length(ids), sum(tab$flagged), cut),
+                       "theta_ratio: frailty variance without the cluster / with it. in_SE: largest coefficient change, in standard errors.",
+                       if (nfail) sprintf("%d refit(s) failed.", nfail),
+                       if (length(skipped)) sprintf("%d clusters with fewest events not refitted (max_clusters = %d).",
+                                                    length(skipped), max_clusters),
+                       "Full table in $extra.")),
+                     extra = tab)
+  out$cut <- cut
+  out$by_subject <- data.frame(id = tab$id, LD = tab$cook, flagged = tab$flagged)
+  out$cook <- TRUE
+  class(out) <- c("sd_influence", class(out))
+  out
 }

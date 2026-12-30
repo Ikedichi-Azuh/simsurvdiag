@@ -15,7 +15,7 @@
 #'
 #' For frailty fits, baseline hazard (6) and time-dependent effects (8) need
 #' several refits of the model and are left out here, as is influence (15);
-#' run [check_baseline()] and [check_tvc()] on their own.
+#' run [check_baseline()], [check_tvc()] and [influence_survres()] on their own.
 #'
 #' @param fit A fitted model (an `stpm2` or `pstpm2` object), or a `survres`
 #'   object from [simulate_residuals()] to reuse its simulations.
@@ -59,7 +59,7 @@ diagnose <- function(fit, cluster = NULL, time = NULL, coords = NULL, level = 0.
     "12" = if (!is.null(time)) list("Temporal autocorrelation", function() test_temporal(res, time)),
     "13" = if (!is.null(coords)) list("Spatial autocorrelation", function() test_spatial(res, coords)),
     "14" = if (frail || !is.null(cluster)) list("Cluster dependence", function() test_cluster(res, cluster)),
-    "15" = if (!frail) list("Influential observations", function() influence_survres(res)),
+    "15" = if (!frail) list("Influential observations", function() influence_survres(res)),  # frailty: refits, run yourself
     "16" = if (!rec) list("Concordance", function() concordance_index(res)),
     "17" = if (rec) list("Event dependence", function() check_event_dependence(res))
   )
@@ -129,7 +129,7 @@ print.sd_diagnosis <- function(x, ...) {
   nflag <- sum(s$result == "FLAG")
   cat(sprintf("\n%d of %d tests flagged at level %g.", nflag, sum(!is.na(s$p.value)), x$level))
   if (length(x$skipped))
-    cat(sprintf("\nNot run (not applicable, slow refits for frailty fits: run check_baseline() and check_tvc() yourself, or no data given): %s.",
+    cat(sprintf("\nNot run (not applicable, slow refits for frailty fits: run check_baseline(), check_tvc() and influence_survres() yourself, or no data given): %s.",
                 paste(x$skipped, collapse = ", ")))
   cat("\nSee x$results[[\"<number>\"]] for details and plot() for the flagged diagnostics.\n")
   invisible(x)

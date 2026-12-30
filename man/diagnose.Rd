@@ -42,7 +42,7 @@ which then test whether a subject frailty is needed.
 
 For frailty fits, baseline hazard (6) and time-dependent effects (8) need
 several refits of the model and are left out here, as is influence (15);
-run \code{\link[=check_baseline]{check_baseline()}} and \code{\link[=check_tvc]{check_tvc()}} on their own.
+run \code{\link[=check_baseline]{check_baseline()}}, \code{\link[=check_tvc]{check_tvc()}} and \code{\link[=influence_survres]{influence_survres()}} on their own.
 }
 \examples{
 \donttest{

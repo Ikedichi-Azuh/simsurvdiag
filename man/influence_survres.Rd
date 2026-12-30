@@ -4,12 +4,22 @@
 \alias{influence_survres}
 \title{Influential observations (diagnostic 15)}
 \usage{
-influence_survres(res, exact = 0)
+influence_survres(
+  res,
+  exact = 0,
+  max_clusters = 30,
+  parallel = FALSE,
+  progress = interactive()
+)
 }
 \arguments{
-\item{res}{A \code{survres} object from \code{\link[=simulate_residuals]{simulate_residuals()}}.}
-
 \item{exact}{Number of top subjects to refit exactly.}
+
+\item{max_clusters}{Frailty fits: most clusters to refit.}
+
+\item{parallel}{Frailty fits: refit with future.apply when installed.}
+
+\item{progress}{Frailty fits: print refit progress.}
 }
 \description{
 One-step approximations to the change in the estimates when each subject
