@@ -13,11 +13,13 @@ influence_survres(
 )
 }
 \arguments{
+\item{res}{A \code{survres} object from \code{\link[=simulate_residuals]{simulate_residuals()}}.}
+
 \item{exact}{Number of top subjects to refit exactly.}
 
 \item{max_clusters}{Frailty fits: most clusters to refit.}
 
-\item{parallel}{Frailty fits: refit with future.apply when installed.}
+\item{parallel}{Frailty fits: run the refits in parallel, as in \code{\link[=simulate_residuals]{simulate_residuals()}}.}
 
 \item{progress}{Frailty fits: print refit progress.}
 }
@@ -30,4 +32,16 @@ the likelihood displacement \eqn{LD_i \approx U_i^\top V U_i} and dfbeta
 for every covariate, and flags subjects with \eqn{LD_i > 4p/n}, the
 usual rule of thumb for Cook's distance (\eqn{D_i = LD_i / p > 4/n}). \code{exact = k} refits without each
 of the \code{k} most influential subjects to check the approximation.
+}
+\details{
+For frailty fits the likelihood does not split into subject terms, so
+each cluster (e.g. animal) is left out in turn and the model refitted
+exactly. Reported per cluster: the change in each covariate coefficient,
+that change in standard errors, the change in the frailty variance, and
+Cook's distance \eqn{D = \Delta\beta^\top V^{-1} \Delta\beta / p}, flagged
+above \eqn{4/G} (G clusters). Clusters beyond \code{max_clusters} (largest
+event counts first) are not refitted.
+
+For recurrent-event fits without a frailty, influence is summed per
+subject.
 }

@@ -559,7 +559,6 @@ plot.sd_baseline <- function(x, ...) {
 #' usual rule of thumb for Cook's distance (\eqn{D_i = LD_i / p > 4/n}). `exact = k` refits without each
 #' of the `k` most influential subjects to check the approximation.
 #'
-#' @inheritParams test_uniformity
 #' For frailty fits the likelihood does not split into subject terms, so
 #' each cluster (e.g. animal) is left out in turn and the model refitted
 #' exactly. Reported per cluster: the change in each covariate coefficient,
@@ -571,9 +570,10 @@ plot.sd_baseline <- function(x, ...) {
 #' For recurrent-event fits without a frailty, influence is summed per
 #' subject.
 #'
+#' @inheritParams test_uniformity
 #' @param exact Number of top subjects to refit exactly.
 #' @param max_clusters Frailty fits: most clusters to refit.
-#' @param parallel Frailty fits: refit with future.apply when installed.
+#' @param parallel Frailty fits: run the refits in parallel, as in [simulate_residuals()].
 #' @param progress Frailty fits: print refit progress.
 #' @export
 influence_survres <- function(res, exact = 0, max_clusters = 30, parallel = FALSE,
