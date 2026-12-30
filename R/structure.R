@@ -57,16 +57,14 @@ form_frailty <- function(res, vars, df) {
     Vb <- XtXi %*% crossprod(Sg) %*% XtXi * G / max(G - 1, 1)
     k <- seq_len(df) + 1
     w <- tryCatch(as.numeric(t(b[k]) %*% solve(Vb[k, k], b[k])), error = function(err) NA_real_)
-    pq <- NA_real_
-    if (requireNamespace("quantreg", quietly = TRUE))
-      pq <- cauchy_combine(vapply(c(0.25, 0.5, 0.75), function(tau) curvature_p(res$r[, 1], z, tau), numeric(1)))
+    ## no quantile-curvature column here: for long recurrent data the
+    ## randomized residuals' quantiles move with each row's event probability
+    ## and show curvature even for a correct model
     ## few clusters: Hotelling-type small-sample correction, F(df, G - df)
     pv <- if (is.na(w)) NA_real_ else if (G > df + 1) {
       stats::pf(w * (G - df) / (df * (G - 1)), df, G - df, lower.tail = FALSE)
     } else NA_real_
-    data.frame(term = v, df = df, Wald = w,
-               p.value = pv,
-               quantile_curvature_p = pq)
+    data.frame(term = v, df = df, Wald = w, p.value = pv)
   })
   tab <- do.call(rbind, rows)
   out <- new_sd_test("Functional form (diagnostic 7)", tab, cauchy_combine(tab$p.value),

@@ -91,6 +91,17 @@ How to read them:
   only wrong in ways that average out. Overall plots catch gross errors,
   not specific ones, which is why the tests below exist.
 
+Two more panels are available by name. `plot(res, which = "residuals")` shows
+martingale residuals (observed minus expected events) against the linear
+predictor, and `plot(res, covariate = "age")` against a covariate. The blue
+smooth should stay on the dashed zero line inside its simultaneous band; it
+turns red where the band misses zero. A bend against a covariate means its
+functional form is wrong, as it is here for age:
+
+```{r martingale, fig.height = 4.5}
+plot(res, which = "residuals", covariate = "age")
+```
+
 ## Step 3: everything at once
 
 `diagnose()` runs every diagnostic that applies. Pass the cluster, calendar
@@ -198,10 +209,14 @@ dx3
 ```
 
 The simulations draw a new frailty for each hospital and refit the frailty
-model, so the p-values again account for estimation. The structural
-diagnostics 6–9 and 15 are not yet available for frailty fits, which is why
-we checked the age effect before adding the frailty. Diagnostic 11 is
-skipped by design: it tests for a frailty the model already has. Cluster dependence (14) is now judged conditional on each
+model, so the p-values again account for estimation. For frailty fits,
+`diagnose()` runs the functional form (7) and proportional hazards (9)
+checks conditional on each hospital's estimated frailty. Baseline hazard
+(6), time-dependent effects (8) and influence (15) need several refits of a
+frailty model, so `diagnose()` leaves them to you: `check_baseline(res3)`,
+`check_tvc(res3)` and `influence_survres(res3)` (which leaves out one
+hospital at a time). Diagnostic 11 is skipped by design: it tests for a
+frailty the model already has. Cluster dependence (14) is now judged conditional on each
 hospital's estimated frailty and no longer flags: the frailty has absorbed
 the differences between hospitals.
 
@@ -243,7 +258,105 @@ directly with its own options:
 | 14 | Cluster dependence | `test_cluster()` |
 | 15 | Influential observations | `influence_survres()` |
 | 16 | Harrell's and Uno's C | `concordance_index()` |
+| 17 | Event dependence (recurrent events) | `check_event_dependence()` |
 
 For data in counting-process form, `Surv(start, stop, event)`, pass the
 subject identifier to `simulate_residuals(fit, id = "id")` so rows are
 combined per subject.
+
+
+## Recurrent events recorded on a grid
+
+Sensor and telemetry studies often record one row per hour per animal, with
+an event flagged for the hour it happened in, and fit a recurrent-event
+model with a subject frailty. Here is a small version: eight animals followed
+for 1,000 hours, a heat-load covariate whose effect is U-shaped, and a
+lognormal frailty.
+
+```{r hourly-data}
+set.seed(11)
+hourly <- do.call(rbind, lapply(1:8, function(i) {
+  hrs <- 0:999
+  hl <- as.numeric(scale(sin(2 * pi * hrs / 24) + rnorm(1000, 0, 0.5)))
+  z <- exp(rnorm(1, 0, 0.6))
+  eta <- -4 + 0.3 * hl + 0.5 * hl^2
+  data.frame(id = i, start = hrs, stop = hrs + 1,
+             status = rbinom(1000, 1, 1 - exp(-z * exp(eta))), heatload = hl)
+}))
+fit_h <- stpm2(Surv(start, stop, status) ~ heatload, data = hourly, df = 3,
+               cluster = "id", RandDist = "LogN", recurrent = TRUE)
+res_h <- simulate_residuals(fit_h, nsim = 0, seed = 1)
+res_h
+```
+
+There is one residual per row, conditional on the animal's event history.
+Because the data only say which hour an event fell in, each event is placed
+at random within its hour (`interval = TRUE`, switched on automatically when
+nearly all rows have the same length). Treating events as happening at the
+end of the hour would bend the Cox–Snell plot upwards even for a correct
+model.
+
+```{r hourly-plot}
+plot(res_h)
+```
+
+The first panel replaces the Kaplan–Meier curve: the observed mean number
+of events per animal over time, with a band that allows for differences
+between animals, against the model's expected curve. The martingale panel
+uses bin means, because single hourly residuals are almost all 0 or 1.
+
+The model has heat load as a straight line, but the true effect is curved.
+Functional form (7) and cumulative hazard calibration (5) flag it, and the
+martingale smooth against heat load bends well outside its band:
+
+```{r hourly-diagnose}
+dx_h <- diagnose(res_h)
+dx_h
+plot(res_h, which = "residuals", covariate = "heatload")
+```
+
+With only eight animals, checks that compare animals (frailty distribution,
+cluster dependence) have little power whatever the number of rows, while
+checks within animals use every hour. The usual fix for a curved effect is a
+spline. A restricted cubic spline keeps the linear term, so interactions
+with it stay valid:
+
+```{r hourly-fix}
+k <- quantile(hourly$heatload, c(0.05, 0.5, 0.95))
+hourly$hl_nl <- (pmax(hourly$heatload - k[1], 0)^3 -
+                 pmax(hourly$heatload - k[2], 0)^3 * (k[3] - k[1]) / (k[3] - k[2]) +
+                 pmax(hourly$heatload - k[3], 0)^3 * (k[2] - k[1]) / (k[3] - k[2])) /
+                (k[3] - k[1])^2
+fit_h2 <- stpm2(Surv(start, stop, status) ~ heatload + hl_nl, data = hourly, df = 3,
+                cluster = "id", RandDist = "LogN", recurrent = TRUE)
+AIC(fit_h, fit_h2)
+check_functional_form(simulate_residuals(fit_h2, nsim = 0, seed = 1), vars = "heatload")
+```
+
+AIC drops by about 170 and the functional form check for heat load now passes.
+
+`check_event_dependence()` (diagnostic 17) asks whether the risk depends on
+the time since the previous event or the number of earlier events beyond
+what the model says, which would call for a gap-time or event-count term.
+
+## Other model types
+
+The same functions work for `flexsurv::flexsurvreg()` and
+`flexsurv::flexsurvspline()` fits and for `survival::coxph()` fits:
+
+```{r other-models}
+fc <- coxph(Surv(time, status) ~ age_c + I(age_c^2) + trt, data = d)
+res_c <- simulate_residuals(fc, nsim = 0, seed = 1)
+test_ph(res_c)      # the same test as cox.zph()
+```
+
+```{r flexsurv, eval = requireNamespace("flexsurv", quietly = TRUE)}
+fw <- flexsurv::flexsurvreg(Surv(time, status) ~ age_c + I(age_c^2) + trt, data = d,
+                            dist = "weibull")
+check_baseline(simulate_residuals(fw, nsim = 0, seed = 1))
+```
+
+For flexsurv fits `check_baseline()` compares baseline distributions by AIC.
+For Cox fits the baseline is the Breslow estimate, so only its
+observed/expected check applies, and `check_tvc()` is replaced by
+`test_ph()`.

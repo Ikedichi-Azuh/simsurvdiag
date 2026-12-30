@@ -1,3 +1,9 @@
+# simsurvdiag 0.1.0
+
+* First release with real maintainer details. Examples on every help page,
+  this NEWS file, and an updated vignette with a recurrent hourly-data
+  example and the flexsurv and Cox adapters.
+
 # simsurvdiag 0.0.13
 
 * Works with `flexsurv::flexsurvreg()` and `flexsurv::flexsurvspline()` fits
