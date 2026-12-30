@@ -172,6 +172,13 @@ a misspecified model, the diagnostics that catch each problem, how to read
 every plot (including the semivariogram), and the fixed model. Install with
 `build_vignettes = TRUE` to get it.
 
+## Worked example
+
+[**All 17 diagnostics, step by step**](examples/all_17_diagnostics.md) runs
+every diagnostic on simulated data (correct models and planted problems),
+on frailty and recurrent-event fits, and on two real data sets, with the
+code, output and plots together.
+
 ## Status
 
 | # | Diagnostic | Function |

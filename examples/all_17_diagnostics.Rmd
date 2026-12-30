@@ -1,0 +1,426 @@
+---
+title: "simsurvdiag: all 17 diagnostics, step by step"
+output:
+  github_document:
+    toc: true
+    toc_depth: 2
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", fig.width = 8, fig.height = 5,
+                      dpi = 110, fig.path = "all_17_diagnostics_files/", warning = FALSE)
+```
+
+This walkthrough runs every diagnostic in **simsurvdiag** on simulated data,
+where we know what is right and wrong, and then on two real data sets. Code,
+output and plots are shown together, so you can read it here or run it
+yourself. The same code without the notes is in
+[`inst/scripts/all_17_diagnostics.R`](../inst/scripts/all_17_diagnostics.R).
+
+The plan:
+
+1. **A correct model on clean data.** Nothing should flag, apart from the
+   odd chance result (about 1 test in 20 at level 0.05).
+2. **One planted problem at a time.** The diagnostic aimed at that problem
+   should flag it.
+3. **Frailty and recurrent-event fits**, including the three diagnostics
+   (6, 8, 15) that `diagnose()` leaves out for frailty fits.
+4. **Real data:** German breast cancer (`rstpm2::brcancer`) and recurrent
+   infections in chronic granulomatous disease (`survival::cgd`).
+
+It takes a few minutes to run. Lower `NSIM` to go faster.
+
+## How the functions fit together
+
+Every diagnostic works the same way: fit a model, simulate residuals from
+it once with `simulate_residuals()`, and pass the result to any diagnostic.
+`diagnose()` runs all that apply in one go.
+
+```r
+fit <- stpm2(Surv(time, status) ~ age + trt, data = d, df = 3)   # any rstpm2 fit
+res <- simulate_residuals(fit, nsim = 99, seed = 1)               # once per model
+diagnose(res, cluster = "hospital", time = "entry_date", coords = c("x", "y"))
+plot(res)                                                         # residual page
+```
+
+| # | Diagnostic | Function | Needs |
+|---|---|---|---|
+| 1 | Residual uniformity | `test_uniformity(res)` | |
+| 2 | Residual distribution | `test_distribution(res)` | |
+| 3 | Outliers | `test_outliers(res)` | |
+| 4 | Survival calibration | `calibrate_survival(res)` | not for recurrent events |
+| 5 | Cumulative hazard calibration | `calibrate_cumhaz(res)` | |
+| 6 | Baseline hazard | `check_baseline(res)` | refits the model |
+| 7 | Functional form | `check_functional_form(res)` | |
+| 8 | Time-dependent effects | `check_tvc(res)` | refits the model |
+| 9 | Proportional hazards | `test_ph(res)` | |
+| 10 | Frailty distribution | `check_frailty(res)` | a frailty model |
+| 11 | Unexplained heterogeneity | `test_heterogeneity(res, cluster)` | no frailty in the model |
+| 12 | Temporal autocorrelation | `test_temporal(res, time)` | a calendar-time column |
+| 13 | Spatial autocorrelation | `test_spatial(res, coords)` | coordinate columns |
+| 14 | Cluster dependence | `test_cluster(res, cluster)` | a cluster column, or a frailty model |
+| 15 | Influence | `influence_survres(res)` | refits the model |
+| 16 | Concordance | `concordance_index(res)` | not for recurrent events |
+| 17 | Event dependence | `check_event_dependence(res)` | recurrent events |
+
+Each result prints a table and has a `plot()` method. For frailty fits,
+`diagnose()` leaves out 6, 8 and 15 because of the refits; call them
+yourself.
+
+```{r packages, message = FALSE}
+library(simsurvdiag)   # also loads rstpm2 and survival
+NSIM <- 99             # simulated data sets per model (each one refitted)
+
+## small helpers used below
+pval <- function(r) if (inherits(r, "error") || is.null(r$p.value)) NA_real_ else r$p.value[1]
+flag <- function(p, level = 0.05) ifelse(is.na(p), "-", ifelse(p < level, "FLAG", "ok"))
+try_run <- function(expr) tryCatch(suppressWarnings(expr), error = function(e) e)
+```
+
+# 1. A correct model on clean data
+
+`sim_cohort()` simulates 800 patients with a Weibull baseline, a linear age
+effect and a treatment effect that is proportional over time. Patients are
+spread over 20 hospitals, have an entry date and map coordinates, but none of
+these affects survival. We fit the right model and run everything.
+
+```{r clean}
+d0   <- sim_cohort(800, seed = 1)
+fit0 <- stpm2(Surv(time, status) ~ age + trt, data = d0, df = 3)
+res0 <- simulate_residuals(fit0, nsim = NSIM, seed = 1)
+dx0  <- diagnose(res0, cluster = "hospital", time = "entry_date", coords = c("x", "y"))
+dx0
+```
+
+All 13 tests are ok. Influence (15) never gives a p-value: it lists subjects
+whose removal moves the estimates most, and some always pass the 4/n rule of
+thumb, so "check" here just means "have a look". Concordance (16) is
+information about discrimination, not a test of fit.
+
+The residual page is the first plot to look at. On a correct model the
+Cox–Snell line follows the diagonal inside its band, the residual histogram
+is flat, and the martingale smooth stays around zero.
+
+```{r clean-plot, fig.height = 7}
+plot(res0)
+```
+
+# 2. One planted problem at a time
+
+Each data set below has one thing wrong with the same simple model
+(`age + trt`, spline baseline with 3 df). For each, we run only the
+diagnostic aimed at that problem.
+
+Two extra simulators are needed. The first makes a baseline hazard that is
+high early, falls, and then rises again, which a Weibull (df = 1) cannot
+follow. The second plants five low-risk patients with events far too early.
+
+```{r sims}
+sim_bathtub <- function(n, seed) {
+  set.seed(seed)
+  age <- rnorm(n, 60, 10); trt <- rbinom(n, 1, 0.5)
+  eta <- 0.4 * (age - 60) / 10 - 0.5 * trt
+  grid <- seq(0, 30, length.out = 3001)
+  H0 <- 0.3 * (1 - exp(-3 * grid)) + 0.002 * grid^2.5
+  tt <- approx(H0, grid, -log(runif(n)) / exp(eta), rule = 2)$y
+  cc <- pmin(runif(n, 0, 15), 10)
+  data.frame(age, trt, time = pmin(tt, cc), status = as.integer(tt <= cc))
+}
+
+plant_outliers <- function(d, k = 5) {
+  low <- order(d$age + 100 * d$trt)[seq_len(k)]   # lowest-risk patients
+  d$time[low] <- 0.0005; d$status[low] <- 1
+  attr(d, "planted") <- low
+  d
+}
+```
+
+```{r planted-list}
+problems <- list(
+  list(no = 3,  what = "Outlying patients (5 planted)",
+       data = plant_outliers(sim_cohort(800, seed = 3)),          run = function(r) test_outliers(r)),
+  list(no = 4,  what = "Curved age effect -> survival calibration",
+       data = sim_cohort(800, beta_age = 0.2, beta_age2 = 0.6, seed = 4), run = function(r) calibrate_survival(r)),
+  list(no = 5,  what = "Curved age effect -> cum. hazard calibration",
+       data = sim_cohort(800, beta_age = 0.2, beta_age2 = 0.6, seed = 4), run = function(r) calibrate_cumhaz(r)),
+  list(no = 6,  what = "Bathtub baseline, model df = 1",
+       data = sim_bathtub(800, seed = 6), df = 1,                 run = function(r) check_baseline(r)),
+  list(no = 7,  what = "Curved age effect, modelled as linear",
+       data = sim_cohort(800, beta_age = 0.2, beta_age2 = 0.6, seed = 7), run = function(r) check_functional_form(r)),
+  list(no = 8,  what = "Treatment effect changes over time",
+       data = sim_cohort(800, delta_trt = 0.8, seed = 8),         run = function(r) check_tvc(r)),
+  list(no = 9,  what = "Non-proportional hazards for treatment",
+       data = sim_cohort(800, delta_trt = 0.8, seed = 9),         run = function(r) test_ph(r)),
+  list(no = 11, what = "Hospital frailty left out of the model",
+       data = sim_cohort(800, frailty_var = 0.6, seed = 11),      run = function(r) test_heterogeneity(r, "hospital")),
+  list(no = 12, what = "Calendar-time trend left out",
+       data = sim_cohort(800, calendar_effect = 0.8, seed = 12),  run = function(r) test_temporal(r, "entry_date")),
+  list(no = 13, what = "Spatial effect left out",
+       data = sim_cohort(800, spatial_var = 0.8, seed = 13),      run = function(r) test_spatial(r, c("x", "y"))),
+  list(no = 14, what = "Hospital frailty -> cluster dependence",
+       data = sim_cohort(800, frailty_var = 0.6, seed = 11),      run = function(r) test_cluster(r, "hospital")),
+  list(no = 15, what = "Outlying patients -> influence",
+       data = plant_outliers(sim_cohort(800, seed = 3)),          run = function(r) influence_survres(r))
+)
+```
+
+Now fit the simple model to each data set and run its diagnostic. For
+comparison, `p_clean` is the same diagnostic's p-value on the clean data from
+part 1 (for the baseline check, on a correct df = 1 fit to the clean data).
+
+```{r planted-run}
+p_clean <- setNames(dx0$summary$p.value, dx0$summary$diagnostic)
+fit0_df1 <- stpm2(Surv(time, status) ~ age + trt, data = d0, df = 1)
+p_clean["6"] <- pval(check_baseline(simulate_residuals(fit0_df1, nsim = NSIM, seed = 1)))
+
+planted_results <- list()
+planted <- do.call(rbind, lapply(problems, function(pr) {
+  dat <- pr$data
+  fit <- eval(bquote(stpm2(Surv(time, status) ~ age + trt, data = dat,
+                           df = .(if (is.null(pr$df)) 3 else pr$df))))
+  res <- simulate_residuals(fit, nsim = NSIM, seed = 1)
+  r <- try_run(pr$run(res))
+  planted_results[[as.character(pr$no)]] <<- r
+  result <- if (pr$no == 3) {
+    top <- order(r$p_individual)[1:5]
+    sprintf("%d of 5 planted are the 5 smallest p; %d flagged", sum(top %in% attr(dat, "planted")), nrow(r$extra))
+  } else if (pr$no == 15) {
+    top <- r$extra$id[order(-r$extra$LD)][1:5]
+    sprintf("%d of 5 planted in top 5", sum(top %in% attr(dat, "planted")))
+  } else flag(pval(r))
+  data.frame(no = pr$no, planted_problem = pr$what,
+             p_clean = format.pval(p_clean[as.character(pr$no)], digits = 2),
+             p_planted = format.pval(pval(r), digits = 2), result = result)
+}))
+knitr::kable(planted, row.names = FALSE)
+```
+
+Every problem is caught except the outliers, and the clean-data p-values are
+all large. Some notes:
+
+* **Outliers (3).** The five planted patients have the five smallest
+  individual p-values, so the ranking points straight at them, but none
+  survives the Bonferroni correction over 800 patients. The spline baseline
+  also bends towards extreme event times (they set its boundary knots), which
+  hides them further. Look at the ranking in `$p_individual`, not only at the
+  flags.
+* **Influence (15)** has no p-value, but the five planted patients are the
+  five most influential.
+* **Calibration (4, 5)** reacts to the curved age effect, because risk groups
+  at both ends of age are mispredicted. Functional form (7) tells you which
+  covariate is to blame.
+
+## What the flagged plots look like
+
+Functional form: the martingale smooth against age bends well outside its
+band (red where the band excludes zero).
+
+```{r plot-form}
+plot(planted_results[["7"]])
+```
+
+Proportional hazards: the scaled residual trend for treatment drifts over
+time instead of staying flat.
+
+```{r plot-ph}
+plot(planted_results[["9"]])
+```
+
+Baseline hazard: observed and expected events by time band. A Weibull
+underestimates early events and the late rise.
+
+```{r plot-baseline}
+plot(planted_results[["6"]])
+```
+
+Survival calibration: predicted against observed survival by risk group.
+
+```{r plot-calib}
+plot(planted_results[["4"]])
+```
+
+Temporal and spatial autocorrelation: residuals against entry date, and a
+correlogram of residuals by distance.
+
+```{r plot-temporal}
+plot(planted_results[["12"]])
+```
+
+```{r plot-spatial}
+plot(planted_results[["13"]])
+```
+
+# 3. Frailty and recurrent-event fits
+
+## Shared frailty (patients within hospitals)
+
+This is the correct model for the hospital-frailty data from part 2. The
+diagnostics should now be quiet, including frailty distribution (10) and
+cluster dependence (14).
+
+```{r frailty}
+dF   <- sim_cohort(800, frailty_var = 0.6, seed = 11)
+fitF <- stpm2(Surv(time, status) ~ age + trt, data = dF, df = 3,
+              cluster = dF$hospital, RandDist = "Gamma")
+resF <- simulate_residuals(fitF, nsim = 49, seed = 1)
+dxF  <- diagnose(resF, time = "entry_date", coords = c("x", "y"))
+dxF
+```
+
+`diagnose()` skips baseline hazard (6), time-dependent effects (8) and
+influence (15) for frailty fits, because they need many refits. Run them
+yourself:
+
+```{r frailty-manual}
+check_baseline(resF)
+check_tvc(resF)
+infF <- influence_survres(resF)
+infF
+```
+
+For frailty fits, influence leaves out one whole cluster at a time and
+reports Cook's distance, the change in frailty variance (`theta_ratio`) and
+the largest coefficient change in standard errors.
+
+```{r frailty-influence}
+plot(infF)
+```
+
+**Wrong frailty distribution.** Here the truth is a lognormal frailty with
+40 hospitals and we fit a gamma frailty.
+
+```{r frailty-wrong}
+dln   <- sim_cohort(800, frailty_var = 1.2, frailty_dist = "lognormal", n_hospital = 40, seed = 10)
+fitLN <- stpm2(Surv(time, status) ~ age + trt, data = dln, df = 3,
+               cluster = dln$hospital, RandDist = "Gamma")
+check_frailty(simulate_residuals(fitLN, nsim = 0, seed = 1))
+```
+
+The test does not flag: with 40 clusters there is little information about
+the shape of the frailty distribution. The AIC comparison printed with it
+does prefer the right one (lognormal), so look at both.
+
+## Recurrent events
+
+`sim_recurrent()` gives several events per patient with a gamma frailty.
+The correct model has `recurrent = TRUE` and a frailty per patient.
+Event dependence (17) should be ok.
+
+```{r recurrent}
+dr   <- sim_recurrent(300, frailty_var = 0.5, seed = 17)
+fitR <- stpm2(Surv(start, stop, event) ~ age + trt, data = dr, df = 3,
+              cluster = dr$id, RandDist = "Gamma", recurrent = TRUE)
+dxR  <- diagnose(fitR, nsim = 0, seed = 1)
+dxR
+```
+
+**Planted event dependence.** In this simulation each of the first two events
+raises the hazard of the next one by a factor of exp(0.5), which the
+frailty model does not allow for.
+
+```{r recurrent-dep}
+sim_dependent <- function(n, boost = 0.5, seed) {
+  set.seed(seed)
+  do.call(rbind, lapply(seq_len(n), function(i) {
+    age <- rnorm(1, 60, 10); trt <- rbinom(1, 1, 0.5)
+    z <- rgamma(1, 2, 2); fu <- runif(1, 2, 5)
+    t0 <- 0; k <- 0; rows <- list()
+    repeat {
+      rate <- 0.5 * z * exp(0.3 * (age - 60) / 10 - 0.5 * trt + boost * min(k, 2))
+      t1 <- t0 + rexp(1, rate)
+      if (t1 >= fu) { rows[[k + 1]] <- c(t0, fu, 0); break }
+      rows[[k + 1]] <- c(t0, t1, 1); t0 <- t1; k <- k + 1
+    }
+    m <- do.call(rbind, rows)
+    data.frame(id = i, age, trt, start = m[, 1], stop = m[, 2], event = m[, 3])
+  }))
+}
+dd   <- sim_dependent(300, seed = 18)
+fitD <- stpm2(Surv(start, stop, event) ~ age + trt, data = dd, df = 1,
+              cluster = dd$id, RandDist = "Gamma", recurrent = TRUE)
+edD  <- check_event_dependence(simulate_residuals(fitD, nsim = 0, seed = 1))
+edD
+```
+
+Flagged. In the plot, the median residual dips below its band after the
+first few events: there, events come sooner than the model expects.
+
+```{r recurrent-dep-plot, fig.width = 5}
+plot(edD)
+```
+
+# 4. Real data
+
+## German breast cancer study
+
+`rstpm2::brcancer`: 686 women, recurrence-free survival, with hormonal
+therapy (`hormon`), age (`x1`), tumour grade 2–3 (`x4b`) and a transformed
+number of positive nodes (`x5e`).
+
+```{r brcancer}
+data(brcancer, package = "rstpm2")
+fitB <- stpm2(Surv(rectime, censrec == 1) ~ hormon + x1 + x4b + x5e,
+              data = brcancer, df = 3)
+dxB <- diagnose(fitB, nsim = NSIM, seed = 1)
+dxB
+```
+
+Three flags, and they agree with what is known about these data: age has a
+non-linear effect (functional form, 7), and the grade effect is not
+proportional (8 and 9). The plots:
+
+```{r brcancer-plots}
+plot(dxB$results[["7"]])
+plot(dxB$results[["9"]])
+```
+
+A model with a spline for age and a time-varying grade effect would be the
+next step.
+
+## Chronic granulomatous disease
+
+`survival::cgd`: 128 patients in a trial of gamma interferon, with repeated
+serious infections. A gamma frailty per patient, treatment, age, inheritance
+pattern and steroid use.
+
+```{r cgd}
+cgd2 <- survival::cgd
+fitC <- stpm2(Surv(tstart, tstop, status) ~ treat + age + inherit + steroids,
+              data = cgd2, df = 2, cluster = cgd2$id, RandDist = "Gamma",
+              recurrent = TRUE)
+dxC <- diagnose(fitC, nsim = 0, seed = 1)
+dxC
+```
+
+Only cumulative hazard calibration flags, and only just (p = 0.02). The
+diagnostics that need refits:
+
+```{r cgd-manual}
+check_baseline(dxC$residuals)
+check_tvc(dxC$residuals)
+infC <- influence_survres(dxC$residuals)
+infC
+```
+
+The baseline check prefers df = 3 to the fitted df = 2 by AIC, though the
+observed and expected events agree (p = 0.55). Patient 57 stands out as
+influential, mainly through the steroid effect (few patients used steroids).
+
+```{r cgd-influence}
+plot(infC)
+```
+
+# Summary
+
+```{r cover}
+cover <- sort(unique(c(dx0$summary$diagnostic, planted$no, dxF$summary$diagnostic,
+                       6, 8, 15, dxR$summary$diagnostic)))
+cat("Diagnostics run:", paste(cover, collapse = ", "), "\n")
+```
+
+* On correct models, nothing flagged.
+* Every planted problem was caught by the diagnostic aimed at it, except:
+  outliers (3), where the planted patients ranked first but did not pass the
+  Bonferroni cut, and frailty distribution (10), which has little power with
+  40 clusters.
+* On real data, the known problems in the breast cancer data were found.
