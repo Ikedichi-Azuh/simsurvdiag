@@ -131,8 +131,17 @@ calibrate_cumhaz <- function(res, groups = 5, bands = 4) {
   dat <- res$data
   sub_of_row <- match(res$id, unique(res$id))
   risk <- res$risk[sub_of_row]
-  rg <- cut(risk, unique(stats::quantile(res$risk, seq(0, 1, length.out = groups + 1))),
-            include.lowest = TRUE, labels = FALSE)
+  ## risk groups hold equal shares of the expected events (not of the rows),
+  ## so no cell has a tiny expected count; with many low-risk rows (hourly
+  ## data) equal-row groups give cells with expected < 1, where the Poisson
+  ## chi-square is far too large
+  Hfull <- pmax(sd_predict(res$fit, dat, times = resp$time, type = "cumhaz") -
+                  ifelse(resp$t0 > 0, sd_predict(res$fit, dat, times = resp$t0, type = "cumhaz"), 0), 0)
+  o <- order(risk)
+  ce <- cumsum(Hfull[o]) / sum(Hfull)
+  rg <- integer(length(risk))
+  rg[o] <- pmin(groups, floor(ce * groups * (1 - 1e-9)) + 1L)
+  rg <- match(rg, sort(unique(rg)))
   cuts <- if (length(bands) == 1) {
     c(0, stats::quantile(resp$time[resp$status == 1], seq(0, 1, length.out = bands + 1))[-c(1, bands + 1)], Inf)
   } else sort(unique(c(0, bands, Inf)))
