@@ -118,11 +118,14 @@ print.sd_diagnosis <- function(x, ...) {
   else sprintf("%d subjects", nrow(res$response))
   cat(sprintf("%s, %d events; %d randomizations, %d simulations%s.\n\n", units,
               sum(res$response$status), res$nrand, res$nsim, if (isTRUE(res$refit)) " with refit" else ""))
-  s$detail <- ifelse(nchar(s$detail) > 45, paste0(substr(s$detail, 1, 42), "..."), s$detail)
-  out <- data.frame(`#` = s$diagnostic, Diagnostic = s$name,
-                    p = ifelse(is.na(s$p.value), "", format.pval(s$p.value, digits = 2, eps = 1e-4)),
-                    Result = s$result, Detail = s$detail, check.names = FALSE)
-  print(out, row.names = FALSE, right = FALSE)
+  ## one line per diagnostic, built by hand so a narrow console never wraps
+  ## the table into separate blocks
+  pv <- ifelse(is.na(s$p.value), "", format.pval(s$p.value, digits = 2, eps = 1e-4))
+  det <- ifelse(is.na(s$detail), "", s$detail)
+  det <- ifelse(nchar(det) > 40, paste0(substr(det, 1, 37), "..."), det)
+  w <- max(nchar(s$name), 10)
+  cat(sprintf("%3s  %-*s  %-7s %-6s %s\n", "#", w, "Diagnostic", "p", "Result", "Detail"))
+  cat(sprintf("%3s  %-*s  %-7s %-6s %s\n", s$diagnostic, w, s$name, pv, s$result, det), sep = "")
   nflag <- sum(s$result == "FLAG")
   cat(sprintf("\n%d of %d tests flagged at level %g.", nflag, sum(!is.na(s$p.value)), x$level))
   if (length(x$skipped))
