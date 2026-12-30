@@ -3,39 +3,15 @@
 
 ## Covariate design matrix (no intercept, no time terms) for the fitting rows.
 covariate_matrix <- function(fit, dat = sd_data(fit)) {
-  tt <- stats::delete.response(stats::terms(fit@call.formula))
+  tt <- stats::delete.response(stats::terms(sd_formula(fit)))
   X <- stats::model.matrix(tt, stats::model.frame(tt, dat, na.action = stats::na.pass))
   X[, colnames(X) != "(Intercept)", drop = FALSE]
 }
 
 ## Variables named on the right-hand side of the model formula.
 model_vars <- function(fit, dat = sd_data(fit)) {
-  v <- all.vars(stats::delete.response(stats::terms(fit@call.formula)))
+  v <- all.vars(stats::delete.response(stats::terms(sd_formula(fit))))
   v[v %in% names(dat)]
-}
-
-## Refit the original call with modified arguments, on the fitting data.
-refit_call <- function(fit, data = sd_data(fit), formula = NULL, ...) {
-  cl <- fit@Call
-  cl[[1]] <- if (methods::is(fit, "pstpm2")) rstpm2::pstpm2 else rstpm2::stpm2
-  f <- if (is.null(formula)) stats::as.formula(fit@call.formula) else formula
-  env <- environment(stats::as.formula(fit@call.formula))
-  if (is.null(env)) env <- globalenv()
-  cl$formula <- f
-  cl$data <- data
-  cl$subset <- NULL
-  extra <- list(...)
-  for (nm in names(extra)) cl[[nm]] <- extra[[nm]]
-  if (isTRUE(fit@frailty) && !"cluster" %in% names(extra)) cl$cluster <- fit@args$cluster
-  if (!is.null(cl$cluster)) cl$cluster <- cluster_codes(cl$cluster)
-  ## frailty variance starts at the fitted value (see sd_refit.stpm2)
-  if (isTRUE(fit@frailty) && is.null(cl$logtheta)) cl$logtheta <- unname(fit@fullcoef[["logtheta"]])
-  op <- options(try.outFile = nullfile())
-  on.exit(options(op))
-  out <- NULL
-  utils::capture.output(out <- tryCatch(suppressWarnings(eval(cl, envir = list(), enclos = env)),
-                                        error = function(e) NULL))
-  out
 }
 
 ## rstpm2 silently fits without a frailty when the cluster is embedded in the
@@ -45,10 +21,8 @@ cluster_codes <- function(x) as.integer(factor(x))
 ## Negative log-likelihood of a fit, NA when the fit failed or diverged.
 fit_nll <- function(fit) {
   if (is.null(fit)) return(NA_real_)
-  m <- fit@min
-  cf <- fit@fullcoef
-  if (!is.finite(m) || any(!is.finite(cf)) || max(abs(cf)) > 1e3) return(NA_real_)
-  m
+  m <- tryCatch(sd_nll(fit), error = function(e) NA_real_)
+  if (!is.finite(m)) NA_real_ else m
 }
 
 ## Empirical Bayes frailty of each data row's cluster (NULL without frailty).
@@ -138,7 +112,10 @@ test_ph <- function(res, transform = c("km", "rank", "log", "identity")) {
   stopifnot(inherits(res, "survres"))
   transform <- match.arg(transform)
   fit <- res$fit
-  lt <- fit@Call$link.type
+  lt <- if (is_stpm2(fit)) fit@Call$link.type else NULL
+  if (inherits(fit, "flexsurvreg") && !fit$dlist$name %in% c("exp", "weibullPH", "weibull.quiet", "gompertz", "survspline"))
+    warning("The flexsurv distribution is not proportional hazards; the test checks constancy of the covariate effects on the hazard.",
+            call. = FALSE)
   if (!is.null(lt) && lt != "PH")
     warning("The fit does not use a PH link; the test checks constancy of the covariate effects on its scale.",
             call. = FALSE)
@@ -156,7 +133,7 @@ test_ph <- function(res, transform = c("km", "rank", "log", "identity")) {
   zr <- row_frailty(res)
   risks <- lapply(tj, function(t) which(resp$t0 < t & resp$time >= t))
   len <- lengths(risks)
-  if (sum(len) <= 2e6 || !is.null(fit@Call$tvc)) {
+  if (sum(len) <= 2e6 || has_tvc(fit)) {
     allr <- unlist(risks)
     hz <- sd_predict(fit, dat[allr, , drop = FALSE], times = rep(tj, len), type = "hazard")
   } else {
@@ -214,7 +191,7 @@ test_ph <- function(res, transform = c("km", "rank", "log", "identity")) {
   chi_g <- tryCatch(as.numeric(t(U) %*% solve(Vadj, U)), error = function(e) NA_real_)
   tab <- data.frame(term = c(colnames(X), "GLOBAL"), chisq = c(chi_k, chi_g), df = c(rep(1, p), p))
   tab$p.value <- stats::pchisq(tab$chisq, tab$df, lower.tail = FALSE)
-  beta <- fit@fullcoef[colnames(X)]
+  beta <- sd_coef(fit)[colnames(X)]
   scaled <- t(vapply(seq_along(ev), function(j) {
     ## Grambsch-Therneau approximation: beta + n_events * I^-1 r_j
     as.numeric(beta + length(ev) * solve(Itot, R[j, ]))
@@ -278,6 +255,7 @@ plot.sd_ph <- function(x, terms = NULL, ...) {
 check_tvc <- function(res, vars = NULL, df = 1) {
   stopifnot(inherits(res, "survres"))
   fit <- res$fit
+  need_stpm2(fit, "check_tvc()", "use test_ph() for other models")
   dat <- res$data
   if (is.null(vars)) {
     vars <- Filter(function(v) is.numeric(dat[[v]]) || nlevels(factor(dat[[v]])) == 2, model_vars(fit, dat))
@@ -403,7 +381,7 @@ check_functional_form <- function(res, vars = NULL, df = 3) {
   }
   nll0 <- fit_nll(fit)
   rows <- list(); fits <- list()
-  f0 <- stats::as.formula(fit@call.formula)
+  f0 <- sd_formula(fit)
   for (v in vars) {
     f1 <- stats::update(f0, stats::as.formula(sprintf(". ~ . - %s + splines::ns(%s, df = %d)", v, v, df)))
     environment(f1) <- environment(f0)
@@ -492,29 +470,51 @@ plot.sd_form <- function(x, ...) {
 check_baseline <- function(res, max_df = 6, bands = 6) {
   stopifnot(inherits(res, "survres"))
   fit <- res$fit
-  cur <- fit@Call$df
-  if (is.null(cur)) cur <- NA
   nev <- sum(res$response$status)
-  aic <- lapply(seq_len(max_df), function(k) {
-    m <- if (!is.na(cur) && k == cur) fit else refit_call(fit, df = k)
+  row_for <- function(m, label, fitted) {
     nll <- fit_nll(m)
-    np <- if (is.null(m)) NA else length(m@fullcoef)
-    data.frame(df = k, parameters = np, minus2loglik = 2 * nll, AIC = 2 * nll + 2 * np,
-               BIC = 2 * nll + log(nev) * np, fitted = !is.na(cur) && k == cur)
-  })
-  aic <- do.call(rbind, aic)
+    np <- if (is.null(m)) NA else length(sd_coef(m))
+    data.frame(model = label, parameters = np, minus2loglik = 2 * nll, AIC = 2 * nll + 2 * np,
+               BIC = 2 * nll + log(nev) * np, fitted = fitted)
+  }
+  cur <- NA
+  aic <- if (is_stpm2(fit)) {
+    cur <- fit@Call$df
+    if (is.null(cur)) cur <- NA
+    lapply(seq_len(max_df), function(k) {
+      m <- if (!is.na(cur) && k == cur) fit else refit_call(fit, df = k)
+      row_for(m, sprintf("df = %d", k), !is.na(cur) && k == cur)
+    })
+  } else if (inherits(fit, "flexsurvreg") && identical(fit$dlist$name, "survspline")) {
+    ## flexsurvspline: k internal knots = df - 1
+    cur <- length(fit$knots) - 1
+    lapply(seq_len(max_df), function(k) {
+      m <- if (k == cur) fit else refit_call(fit, k = k - 1)
+      row_for(m, sprintf("df = %d", k), k == cur)
+    })
+  } else if (inherits(fit, "flexsurvreg")) {
+    ## other flexsurv fits: compare baseline distributions
+    cur <- fit$dlist$name
+    dists <- c("exp", "weibull", "gompertz", "lnorm", "llogis", "gengamma")
+    lapply(dists, function(d) {
+      m <- if (identical(d, cur) || (d == "weibull" && cur == "weibull.quiet")) fit else refit_call(fit, dist = d)
+      row_for(m, d, identical(d, cur) || (d == "weibull" && cur == "weibull.quiet"))
+    })
+  } else NULL
+  aic <- if (length(aic)) do.call(rbind, aic) else NULL
   oe <- calibrate_cumhaz(res, groups = 1, bands = bands)
   tb <- oe$table[, c("band", "observed", "expected", "ratio", "p.value")]
   ## pooled over covariates the bands share one constraint (total O = E)
   oe$extra$df <- max(1, nrow(tb) - 1)
   oe$p.value <- stats::pchisq(oe$extra$chisq, oe$extra$df, lower.tail = FALSE)
-  best <- aic$df[which.min(aic$AIC)]
+  best <- if (!is.null(aic) && any(is.finite(aic$AIC))) aic$model[which.min(aic$AIC)] else NA
   out <- new_sd_test("Baseline hazard specification (diagnostic 6)", tb, oe$p.value,
                      details = list(note = c(
                        sprintf("Observed vs expected events by time band; chi-square %.2f on %d df.",
                                oe$extra$chisq, oe$extra$df),
-                       sprintf("Lowest AIC at df = %d%s; see $extra for the AIC/BIC table.", best,
-                               if (!is.na(cur)) sprintf(" (fitted: df = %s)", cur) else ""))),
+                       if (!is.na(best)) sprintf("Lowest AIC: %s (fitted: %s); see $extra for the AIC/BIC table.", best,
+                                                 aic$model[aic$fitted][1])
+                       else "The baseline is nonparametric (Cox model): only the observed/expected check applies.")),
                      extra = aic)
   class(out) <- c("sd_baseline", class(out))
   out
@@ -522,15 +522,19 @@ check_baseline <- function(res, max_df = 6, bands = 6) {
 
 #' @export
 plot.sd_baseline <- function(x, ...) {
-  op <- graphics::par(mfrow = c(1, 2), mar = c(4, 4, 2.5, 1))
-  on.exit(graphics::par(op))
   a <- x$extra
-  graphics::plot(a$df, a$AIC, type = "b", pch = 16, xlab = "Baseline spline df", ylab = "Information criterion",
-                 ylim = range(c(a$AIC, a$BIC), na.rm = TRUE), main = "AIC and BIC by baseline df", ...)
-  graphics::lines(a$df, a$BIC, type = "b", pch = 1, lty = 2)
-  if (any(a$fitted)) graphics::abline(v = a$df[a$fitted], col = "#1f6fb4", lty = 3)
-  graphics::legend("right", legend = c("AIC", "BIC", "fitted df"), lty = c(1, 2, 3), pch = c(16, 1, NA),
-                   col = c("black", "black", "#1f6fb4"), bty = "n", cex = 0.75, y.intersp = 0.85, seg.len = 1.5)
+  op <- graphics::par(mfrow = c(1, if (is.null(a)) 1 else 2), mar = c(4, 4, 2.5, 1))
+  on.exit(graphics::par(op))
+  if (!is.null(a) && any(is.finite(a$AIC))) {
+    k <- seq_len(nrow(a))
+    graphics::plot(k, a$AIC, type = "b", pch = 16, xaxt = "n", xlab = "Baseline", ylab = "Information criterion",
+                   ylim = range(c(a$AIC, a$BIC), na.rm = TRUE), main = "AIC and BIC by baseline", ...)
+    graphics::axis(1, at = k, labels = sub("^df = ", "", a$model), cex.axis = 0.8)
+    graphics::lines(k, a$BIC, type = "b", pch = 1, lty = 2)
+    if (any(a$fitted)) graphics::abline(v = k[a$fitted], col = "#1f6fb4", lty = 3)
+    graphics::legend("right", legend = c("AIC", "BIC", "fitted"), lty = c(1, 2, 3), pch = c(16, 1, NA),
+                     col = c("black", "black", "#1f6fb4"), bty = "n", cex = 0.75, y.intersp = 0.85, seg.len = 1.5)
+  }
   t <- x$table
   k <- seq_len(nrow(t))
   lo <- stats::qchisq(0.025, 2 * t$observed) / 2 / t$expected
@@ -584,10 +588,9 @@ influence_survres <- function(res, exact = 0, max_clusters = 30, parallel = FALS
     return(influence_frailty(res, max_clusters = max_clusters, parallel = parallel, progress = progress))
   dat <- res$data
   resp <- res$row_response
-  cf <- fit@fullcoef
-  V <- as.matrix(stats::vcov(fit))
-  nm <- intersect(colnames(V), names(cf))
-  V <- V[nm, nm, drop = FALSE]
+  cf <- sd_coef(fit)
+  V <- sd_vcov(fit)
+  nm <- colnames(V)
   ## per-row log-likelihood: d log h(t) - (H(t) - H(t0))
   ll_rows <- function(f) {
     h <- sd_predict(f, dat, times = resp$time, type = "hazard")
@@ -595,13 +598,19 @@ influence_survres <- function(res, exact = 0, max_clusters = 30, parallel = FALS
     H0 <- sd_predict(f, dat, times = resp$t0, type = "cumhaz")
     resp$status * log(pmax(h, 1e-300)) - (H1 - H0)
   }
-  l0 <- ll_rows(fit)
-  Urow <- vapply(nm, function(k) {
-    hstep <- 1e-5 * max(1, abs(cf[[k]]))
-    f1 <- fit; f1@fullcoef[k] <- cf[[k]] + hstep
-    f2 <- fit; f2@fullcoef[k] <- cf[[k]] - hstep
-    (ll_rows(f1) - ll_rows(f2)) / (2 * hstep)
-  }, numeric(nrow(dat)))
+  Urow <- if (inherits(fit, "coxph")) {
+    ## Cox model: score residuals of the partial likelihood
+    u <- as.matrix(stats::residuals(fit, type = "score"))
+    colnames(u) <- names(stats::coef(fit))
+    u[, nm, drop = FALSE]
+  } else {
+    vapply(nm, function(k) {
+      hstep <- 1e-5 * max(1, abs(cf[[k]]))
+      c1 <- cf; c1[k] <- cf[[k]] + hstep
+      c2 <- cf; c2[k] <- cf[[k]] - hstep
+      (ll_rows(sd_set_coef(fit, c1)) - ll_rows(sd_set_coef(fit, c2))) / (2 * hstep)
+    }, numeric(nrow(dat)))
+  }
   Urow <- matrix(Urow, ncol = length(nm), dimnames = list(NULL, nm))
   unit <- if (isTRUE(res$recurrent)) res$subject else res$id
   sid <- match(unit, unique(unit))
@@ -624,7 +633,7 @@ influence_survres <- function(res, exact = 0, max_clusters = 30, parallel = FALS
       d <- dat[keep, , drop = FALSE]
       m <- refit_call(fit, data = d)
       if (is.null(m)) return(rep(NA_real_, length(covs)))
-      m@fullcoef[covs] - cf[covs]
+      sd_coef(m)[covs] - cf[covs]
     }, numeric(length(covs))))
     ex <- matrix(ex, ncol = length(covs))
     tab[seq_along(top), paste0("exact.", covs)] <- ex

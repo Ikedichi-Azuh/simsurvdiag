@@ -1,10 +1,12 @@
 # simsurvdiag
 
 Simulation-based residual diagnostics for censored time-to-event models.
-Version 1 covers Royston–Parmar flexible parametric models fitted with
-`rstpm2::stpm2()` and `rstpm2::pstpm2()`. All model access goes through four
-generics (`sd_predict()`, `sd_simulate()`, `sd_refit()`, `sd_response()`), so
-other model classes can be added later.
+Works with Royston–Parmar flexible parametric models fitted with
+`rstpm2::stpm2()` and `rstpm2::pstpm2()` (including frailty and recurrent-event
+fits), parametric and spline models from `flexsurv::flexsurvreg()` and
+`flexsurv::flexsurvspline()`, and Cox models from `survival::coxph()`. All model
+access goes through a few generics (`sd_predict()`, `sd_simulate()`,
+`sd_refit()`, `sd_response()`, `sd_data()`), so other model classes can be added.
 
 ## Idea
 
@@ -136,6 +138,33 @@ uses the subject as the cluster, so diagnostics 11 and 14 test whether a
 subject frailty is needed. Survival calibration (4) and concordance (16)
 assume one event per subject and are skipped.
 
+## Other model types
+
+The same calls work for flexsurv and Cox fits:
+
+```r
+library(flexsurv)
+fw <- flexsurvreg(Surv(time, status) ~ age + trt, data = d, dist = "weibull")
+diagnose(fw)                      # check_baseline() compares baseline distributions by AIC
+
+fc <- coxph(Surv(time, status) ~ age + trt, data = d)
+diagnose(fc)                      # test_ph() reproduces cox.zph()
+```
+
+What differs by model type:
+
+| | stpm2 | flexsurv | coxph |
+| --- | --- | --- | --- |
+| Residuals, calibration, concordance, plots | yes | yes | yes (Breslow baseline) |
+| Baseline check | AIC by spline df | AIC by df (splines) or by distribution | observed/expected only |
+| Time-varying effects (`check_tvc()`) | yes | use `test_ph()` | use `test_ph()` |
+| Frailty and recurrent `recurrent = TRUE` fits | yes | no | no frailty; counting-process data with `id` |
+| Influence | score approximation; refits for frailty | score approximation | score residuals |
+
+Stratified Cox models and Cox models with `frailty()` or `tt()` terms are not
+supported yet. The data used for the fit must still exist under the same
+name, because flexsurv and coxph objects do not store it.
+
 ## Vignette
 
 `vignette("simsurvdiag")` works through a full analysis on simulated data:
@@ -166,6 +195,7 @@ every plot (including the semivariogram), and the fixed model. Install with
 | 10. Frailty distribution adequacy | done (`check_frailty()`) |
 | 12. Temporal autocorrelation | done (`test_temporal()`) |
 | 13. Spatial autocorrelation | done (`test_spatial()`) |
+| flexsurv and coxph models | done |
 
 ## Installation
 

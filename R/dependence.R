@@ -220,6 +220,7 @@ test_heterogeneity <- function(res, cluster = NULL) {
     tab <- data.frame(test = "Commenges-Andersen score test (shared frailty)", statistic = Tobs, p.value = p)
   } else {
     nll0 <- fit_nll(fit)
+    need_stpm2(fit, "The individual frailty test in test_heterogeneity()", "give `cluster` for the score test")
     m1 <- refit_call(fit, cluster = res$id, RandDist = "Gamma")
     nll1 <- fit_nll(m1)
     lr <- if (is.na(nll1)) NA_real_ else max(0, 2 * (nll0 - nll1))

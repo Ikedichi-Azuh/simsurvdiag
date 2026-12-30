@@ -52,10 +52,10 @@ diagnose <- function(fit, cluster = NULL, time = NULL, coords = NULL, level = 0.
     "5"  = list("Cumulative hazard calibration", function() calibrate_cumhaz(res)),
     "6"  = if (!frail) list("Baseline hazard", function() check_baseline(res)),
     "7"  = list("Functional form", function() check_functional_form(res)),
-    "8"  = if (!frail) list("Time-dependent effects", function() check_tvc(res)),
+    "8"  = if (!frail && is_stpm2(res$fit)) list("Time-dependent effects", function() check_tvc(res)),
     "9"  = list("Proportional hazards", function() test_ph(res)),
     "10" = if (frail) list("Frailty distribution", function() check_frailty(res)),
-    "11" = if (!frail) list("Unexplained heterogeneity", function() test_heterogeneity(res, cluster)),
+    "11" = if (!frail && (is_stpm2(res$fit) || !is.null(cluster))) list("Unexplained heterogeneity", function() test_heterogeneity(res, cluster)),
     "12" = if (!is.null(time)) list("Temporal autocorrelation", function() test_temporal(res, time)),
     "13" = if (!is.null(coords)) list("Spatial autocorrelation", function() test_spatial(res, coords)),
     "14" = if (frail || !is.null(cluster)) list("Cluster dependence", function() test_cluster(res, cluster)),
@@ -129,7 +129,7 @@ print.sd_diagnosis <- function(x, ...) {
   nflag <- sum(s$result == "FLAG")
   cat(sprintf("\n%d of %d tests flagged at level %g.", nflag, sum(!is.na(s$p.value)), x$level))
   if (length(x$skipped))
-    cat(sprintf("\nNot run (not applicable, slow refits for frailty fits: run check_baseline(), check_tvc() and influence_survres() yourself, or no data given): %s.",
+    cat(sprintf("\nNot run (not applicable to this model, no data given, or slow refits for frailty fits: run check_baseline(), check_tvc() and influence_survres() yourself): %s.",
                 paste(x$skipped, collapse = ", ")))
   cat("\nSee x$results[[\"<number>\"]] for details and plot() for the flagged diagnostics.\n")
   invisible(x)

@@ -184,7 +184,7 @@ calibrate_cumhaz <- function(res, groups = 5, bands = 4) {
   ## (baseline) and by risk group (covariates), as for the interaction in a
   ## two-way table; a model with fewer parameters than that removes fewer
   nrg <- length(unique(rg))
-  dfree <- max(1, sum(ok) - min(length(res$fit@fullcoef), nb + nrg - 1))
+  dfree <- max(1, sum(ok) - min(length(sd_coef(res$fit)), nb + nrg - 1))
   p <- stats::pchisq(chi, dfree, lower.tail = FALSE)
   out <- new_sd_test("Cumulative hazard calibration (diagnostic 5)", tab, p,
                      details = list(note = sprintf("Global chi-square %.2f on %d df.", chi, dfree)),

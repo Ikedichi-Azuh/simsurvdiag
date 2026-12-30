@@ -56,8 +56,8 @@ logH_grid <- function(fit, dat, resp, grid_size = 200) {
 ## A string per row identifying its covariate values (all variables of the
 ## model formula except the time variables).
 covariate_key <- function(fit, dat) {
-  vars <- setdiff(all.vars(stats::as.formula(fit@call.formula)[[3]]), fit@timeVar)
-  tv <- if (!is.null(fit@Call$tvc)) names(eval(fit@Call$tvc)) else NULL
+  vars <- setdiff(all.vars(sd_formula(fit)[[3]]), sd_timevars(fit))
+  tv <- if (has_tvc(fit)) names(eval(fit@Call$tvc)) else NULL
   vars <- intersect(unique(c(vars, tv)), names(dat))
   if (!length(vars)) return(rep("", nrow(dat)))
   do.call(paste, c(lapply(dat[vars], function(v) format(v, digits = 15)), sep = "\r"))

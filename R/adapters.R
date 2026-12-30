@@ -1,7 +1,9 @@
 #' Model adapter generics
 #'
-#' simsurvdiag reads a fitted model only through these four generics. To add a
-#' new model class, write one method for each.
+#' simsurvdiag reads a fitted model through these generics. Methods exist for
+#' `stpm2`/`pstpm2` (rstpm2), `flexsurvreg` (flexsurv, including
+#' `flexsurvspline()` fits) and `coxph` (survival). To add a new model class,
+#' write one method for each.
 #'
 #' * `sd_response()` returns a data frame with columns `t0` (entry time, 0
 #'   when there is no delayed entry), `time` and `status` (1 = event), one row
@@ -112,7 +114,7 @@ sd_predict.pstpm2 <- sd_predict.stpm2
 
 ## Frailty parameters of an stpm2 frailty fit: list(dist, theta)
 frailty_par <- function(fit) {
-  if (!isTRUE(fit@frailty)) return(NULL)
+  if (!is_stpm2(fit) || !isTRUE(fit@frailty)) return(NULL)
   cf <- fit@fullcoef
   lt <- cf[["logtheta"]]
   list(dist = fit@args$RandDist, theta = exp(lt), cluster = fit@args$cluster)
@@ -122,6 +124,15 @@ frailty_par <- function(fit) {
 sd_simulate.stpm2 <- function(fit, nsim = 1, newdata = NULL, t0 = NULL,
                               conditional_frailty = FALSE, grid_size = 200, ...) {
   stopifnot_stpm2(fit)
+  sd_simulate.default(fit, nsim = nsim, newdata = newdata, t0 = t0,
+                      conditional_frailty = conditional_frailty, grid_size = grid_size)
+}
+
+## Generic simulation by inverting each row's cumulative hazard, tabulated on
+## a log-time grid with sd_predict().
+#' @export
+sd_simulate.default <- function(fit, nsim = 1, newdata = NULL, t0 = NULL,
+                                conditional_frailty = FALSE, grid_size = 200, ...) {
   if (is.null(newdata)) newdata <- sd_data(fit)
   n <- nrow(newdata)
   if (is.null(t0)) t0 <- rep(0, n)
@@ -173,7 +184,9 @@ invert_rows <- function(fx, x, target) {
     if (j < 1) j <- 1
     if (j >= g) j <- g - 1
     slope <- (f[j + 1] - f[j]) / (x[j + 1] - x[j])
-    res[i] <- x[j] + (ti - f[j]) / slope
+    ## a flat end (e.g. a Cox baseline after its last event time) never
+    ## reaches the target: place the time far beyond the grid
+    res[i] <- if (is.finite(slope) && slope > 0) x[j] + (ti - f[j]) / slope else if (ti > f[g]) x[g] + 5 else x[1] - 5
   }
   res
 }

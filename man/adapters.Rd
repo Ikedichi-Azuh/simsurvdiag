@@ -53,8 +53,10 @@ times.
 For \code{sd_data()}, the data frame of subjects used in the fit.
 }
 \description{
-simsurvdiag reads a fitted model only through these four generics. To add a
-new model class, write one method for each.
+simsurvdiag reads a fitted model through these generics. Methods exist for
+\code{stpm2}/\code{pstpm2} (rstpm2), \code{flexsurvreg} (flexsurv, including
+\code{flexsurvspline()} fits) and \code{coxph} (survival). To add a new model class,
+write one method for each.
 }
 \details{
 \itemize{

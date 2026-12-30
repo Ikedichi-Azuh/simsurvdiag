@@ -104,7 +104,7 @@ varies_within <- function(g, idv) {
 
 ## Default grouping variables: categorical covariates of the model.
 default_groups <- function(res, max_levels = 5) {
-  vars <- setdiff(all.vars(stats::delete.response(stats::terms(res$fit@call.formula))), character())
+  vars <- setdiff(all.vars(stats::delete.response(stats::terms(sd_formula(res$fit)))), character())
   vars <- vars[vars %in% names(res$data)]
   keep <- vapply(vars, function(v) {
     x <- res$data[[v]]
@@ -175,18 +175,18 @@ expected_band <- function(res, g, npts = 120, level = 0.95) {
   resp <- res$row_response
   tt <- seq(0, max(resp$time), length.out = npts)
   base <- expected_curve(res, g, fit = fit, tt = tt)
-  V <- tryCatch(as.matrix(stats::vcov(fit)), error = function(e) NULL)
+  V <- sd_vcov(fit)
   base$lower <- base$upper <- NA_real_
   if (is.null(V) || any(!is.finite(V))) return(base)
-  cf <- fit@fullcoef
-  nm <- intersect(colnames(V), names(cf))
-  if (!length(nm)) return(base)
+  cf <- sd_coef(fit)
+  nm <- colnames(V)
+  if (!length(nm) || is.null(sd_set_coef(fit, cf))) return(base)
   link <- function(S) log(-log(pmin(pmax(S, 1e-12), 1 - 1e-12)))
   eta0 <- link(base$surv)
   G <- vapply(nm, function(k) {
     h <- 1e-4 * max(1, abs(cf[[k]]))
-    f1 <- fit
-    f1@fullcoef[k] <- cf[[k]] + h
+    c1 <- cf; c1[k] <- cf[[k]] + h
+    f1 <- sd_set_coef(fit, c1)
     (link(expected_curve(res, g, fit = f1, tt = tt)$surv) - eta0) / h
   }, numeric(length(eta0)))
   G <- matrix(G, ncol = length(nm))
