@@ -174,28 +174,34 @@ every plot (including the semivariogram), and the fixed model. Install with
 
 ## Status
 
-| Diagnostic | Status |
+| # | Diagnostic | Function |
+| --- | --- | --- |
+| 1 | Residual uniformity | `test_uniformity()` |
+| 2 | Residual distribution | `test_distribution()` |
+| 3 | Outlier detection | `test_outliers()` |
+| 4 | Survival probability calibration | `calibrate_survival()` |
+| 5 | Cumulative hazard calibration | `calibrate_cumhaz()` |
+| 6 | Baseline hazard specification | `check_baseline()` |
+| 7 | Functional form of covariates | `check_functional_form()` |
+| 8 | Time-dependent covariate effects | `check_tvc()` |
+| 9 | Proportional hazards | `test_ph()` |
+| 10 | Frailty distribution adequacy | `check_frailty()` |
+| 11 | Unexplained heterogeneity | `test_heterogeneity()` |
+| 12 | Temporal autocorrelation | `test_temporal()` |
+| 13 | Spatial autocorrelation | `test_spatial()` |
+| 14 | Cluster-level dependence | `test_cluster()` |
+| 15 | Influential observations | `influence_survres()` |
+| 16 | Harrell's and Uno's C | `concordance_index()` |
+| 17 | Event dependence (recurrent events) | `check_event_dependence()` |
+
+All 17 are done. Also available:
+
+| Feature | Function |
 | --- | --- |
-| 1. Residual uniformity | done (`test_uniformity()`) |
-| 2. Residual distribution | done (`test_distribution()`) |
-| 3. Outlier detection | done (`test_outliers()`) |
-| KM / Simon–Makuch / Cox–Snell plots | done (`plot()`, `plot_km()`) |
-| 4. Survival probability calibration | done (`calibrate_survival()`) |
-| 5. Cumulative hazard calibration | done (`calibrate_cumhaz()`) |
-| 16. Harrell's and Uno's C | done (`concordance_index()`) |
-| All at once | done (`diagnose()`) |
-| Recurrent events (`recurrent = TRUE`) | done |
-| 6. Baseline hazard specification | done (`check_baseline()`) |
-| 7. Functional form of covariates | done (`check_functional_form()`) |
-| 8. Time-dependent covariate effects | done (`check_tvc()`) |
-| 9. Proportional hazards | done (`test_ph()`) |
-| 15. Influential observations | done (`influence_survres()`) |
-| 14. Cluster-level dependence | done (`test_cluster()`) |
-| 11. Unexplained heterogeneity | done (`test_heterogeneity()`) |
-| 10. Frailty distribution adequacy | done (`check_frailty()`) |
-| 12. Temporal autocorrelation | done (`test_temporal()`) |
-| 13. Spatial autocorrelation | done (`test_spatial()`) |
-| flexsurv and coxph models | done |
+| Run all diagnostics at once | `diagnose()` |
+| KM / Simon–Makuch / Cox–Snell and martingale plots | `plot()`, `plot_km()`, `plot_martingale()` |
+| Recurrent events | `recurrent = TRUE` in `stpm2()` |
+| flexsurv and coxph models | same functions |
 
 ## Installation
 
