@@ -33,6 +33,13 @@
 #'   group's Kaplan-Meier curve with its band only.
 #' @param ... Passed to [graphics::plot()].
 #' @return Invisibly, a data frame of observed and expected events by group.
+#' @examples
+#' library(rstpm2)
+#' d <- sim_cohort(200, seed = 1)
+#' fit <- stpm2(Surv(time, status) ~ age + trt, data = d, df = 3)
+#' res <- simulate_residuals(fit, nsim = 0, nrand = 5, seed = 1)
+#' plot_km(res)
+#' plot_km(res, by = "trt")
 #' @export
 plot_km <- function(res, by = NULL, max_levels = 5, ci = TRUE, model = is.null(by), ...) {
   stopifnot(inherits(res, "survres"))

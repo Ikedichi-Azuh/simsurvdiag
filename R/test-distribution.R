@@ -63,6 +63,12 @@ mc_p <- function(obs, null) (1 + sum(null >= obs, na.rm = TRUE)) / (1 + sum(is.f
 #'
 #' @param res A `survres` object from [simulate_residuals()].
 #' @return An `sd_test` object.
+#' @examples
+#' library(rstpm2)
+#' d <- sim_cohort(200, seed = 1)
+#' fit <- stpm2(Surv(time, status) ~ age + trt, data = d, df = 3)
+#' res <- simulate_residuals(fit, nsim = 0, nrand = 5, seed = 1)
+#' test_uniformity(res)
 #' @export
 test_uniformity <- function(res) {
   stopifnot(inherits(res, "survres"))
@@ -104,6 +110,12 @@ null_note <- function(res) {
 #' subjects.
 #'
 #' @inheritParams test_uniformity
+#' @examples
+#' library(rstpm2)
+#' d <- sim_cohort(200, seed = 1)
+#' fit <- stpm2(Surv(time, status) ~ age + trt, data = d, df = 3)
+#' res <- simulate_residuals(fit, nsim = 0, nrand = 5, seed = 1)
+#' test_distribution(res)
 #' @export
 test_distribution <- function(res) {
   stopifnot(inherits(res, "survres"))
@@ -175,6 +187,12 @@ qr_slope_p <- function(y, x, tau) {
 #' @param alpha Two-sided tail mass defining an extreme residual.
 #' @param p_adjust Multiplicity adjustment for flagged subjects.
 #' @param level Flag subjects whose adjusted p-value is below this.
+#' @examples
+#' library(rstpm2)
+#' d <- sim_cohort(200, seed = 1)
+#' fit <- stpm2(Surv(time, status) ~ age + trt, data = d, df = 3)
+#' res <- simulate_residuals(fit, nsim = 0, nrand = 5, seed = 1)
+#' test_outliers(res)
 #' @export
 test_outliers <- function(res, alpha = 2 / 251, p_adjust = "bonferroni", level = 0.05) {
   stopifnot(inherits(res, "survres"))

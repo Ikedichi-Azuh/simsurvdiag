@@ -194,6 +194,13 @@ print.survres <- function(x, ...) {
 #'   randomization unless `all = TRUE`.
 #' @param all Return all randomizations as a matrix.
 #' @param ... Unused.
+#' @examples
+#' library(rstpm2)
+#' d <- sim_cohort(200, seed = 1)
+#' fit <- stpm2(Surv(time, status) ~ age + trt, data = d, df = 3)
+#' res <- simulate_residuals(fit, nsim = 0, nrand = 5, seed = 1)
+#' head(residuals(res, type = "normal"))
+#' head(residuals(res, type = "martingale"))
 #' @export
 residuals.survres <- function(object, type = c("uniform", "normal", "coxsnell", "martingale", "deviance"),
                               all = FALSE, ...) {

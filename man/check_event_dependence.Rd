@@ -23,3 +23,13 @@ event points to event dependence; adding that time (for example
 number of previous events means busy subjects are predicted badly, which
 points to a frailty variance or distribution that does not match the data.
 }
+\examples{
+library(rstpm2)
+d <- sim_recurrent(60, seed = 1)
+fit <- stpm2(Surv(start, stop, event) ~ age + trt, data = d, df = 3,
+             cluster = d$id, RandDist = "Gamma", recurrent = TRUE)
+res <- simulate_residuals(fit, nsim = 0, nrand = 5, seed = 1)
+ed <- check_event_dependence(res)
+ed
+plot(ed)
+}

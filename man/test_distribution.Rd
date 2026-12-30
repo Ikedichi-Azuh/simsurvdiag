@@ -19,3 +19,10 @@ quantile regression (requires quantreg). A residual quartile that trends
 with risk means the model's time scale is wrong for high or low risk
 subjects.
 }
+\examples{
+library(rstpm2)
+d <- sim_cohort(200, seed = 1)
+fit <- stpm2(Surv(time, status) ~ age + trt, data = d, df = 3)
+res <- simulate_residuals(fit, nsim = 0, nrand = 5, seed = 1)
+test_distribution(res)
+}

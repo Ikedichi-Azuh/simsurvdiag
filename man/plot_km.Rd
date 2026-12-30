@@ -50,3 +50,11 @@ test of their ratio. For a categorical variable that is itself in the
 model, observed equals expected by construction (the score equations),
 so the curves' shapes over time are what to look at.
 }
+\examples{
+library(rstpm2)
+d <- sim_cohort(200, seed = 1)
+fit <- stpm2(Surv(time, status) ~ age + trt, data = d, df = 3)
+res <- simulate_residuals(fit, nsim = 0, nrand = 5, seed = 1)
+plot_km(res)
+plot_km(res, by = "trt")
+}

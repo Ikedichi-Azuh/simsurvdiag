@@ -49,6 +49,13 @@ sd_refit <- function(fit, response, ...) UseMethod("sd_refit")
 
 #' @rdname adapters
 #' @return For `sd_data()`, the data frame of subjects used in the fit.
+#' @examples
+#' library(rstpm2)
+#' d <- sim_cohort(100, seed = 1)
+#' fit <- stpm2(Surv(time, status) ~ age + trt, data = d, df = 3)
+#' head(sd_response(fit))
+#' sd_predict(fit, d[1:3, ], times = 2, type = "surv")
+#' sd_simulate(fit, nsim = 2, newdata = d[1:3, ])
 #' @export
 sd_data <- function(fit, ...) UseMethod("sd_data")
 

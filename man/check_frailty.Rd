@@ -22,3 +22,13 @@ the observed and the pooled simulated frailties, with a Monte Carlo
 p-value in which each simulated set is compared with the others. The fit with the other frailty distribution
 is also run and the AICs compared.
 }
+\examples{
+\donttest{
+library(rstpm2)
+d <- sim_cohort(300, seed = 1, frailty_var = 0.5, n_hospital = 10)
+d$hosp <- as.integer(factor(d$hospital))
+fit <- stpm2(Surv(time, status) ~ age + trt, data = d, df = 3, cluster = d$hosp, RandDist = "Gamma")
+res <- simulate_residuals(fit, nsim = 0, nrand = 5, seed = 1)
+check_frailty(res)
+}
+}

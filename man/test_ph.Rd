@@ -27,3 +27,12 @@ counting-process rows, so time-varying covariates are handled.
 against time with a smooth: a flat curve means a constant log hazard
 ratio.
 }
+\examples{
+library(rstpm2)
+d <- sim_cohort(200, seed = 1)
+fit <- stpm2(Surv(time, status) ~ age + trt, data = d, df = 3)
+res <- simulate_residuals(fit, nsim = 0, nrand = 5, seed = 1)
+ph <- test_ph(res)
+ph
+plot(ph)
+}

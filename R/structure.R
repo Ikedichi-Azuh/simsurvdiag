@@ -107,6 +107,14 @@ no_frailty <- function(fit, what) {
 #' @inheritParams test_uniformity
 #' @param transform Time transform g: `"km"` (1 - Kaplan-Meier, robust to
 #'   outlying times), `"rank"`, `"log"` or `"identity"`.
+#' @examples
+#' library(rstpm2)
+#' d <- sim_cohort(200, seed = 1)
+#' fit <- stpm2(Surv(time, status) ~ age + trt, data = d, df = 3)
+#' res <- simulate_residuals(fit, nsim = 0, nrand = 5, seed = 1)
+#' ph <- test_ph(res)
+#' ph
+#' plot(ph)
 #' @export
 test_ph <- function(res, transform = c("km", "rank", "log", "identity")) {
   stopifnot(inherits(res, "survres"))
@@ -251,6 +259,16 @@ plot.sd_ph <- function(x, terms = NULL, ...) {
 #' @param vars Covariates to check; default every model covariate that is
 #'   numeric or a two-level factor.
 #' @param df Spline degrees of freedom for the time-varying effect.
+#' @examples
+#' \donttest{
+#' library(rstpm2)
+#' d <- sim_cohort(200, seed = 1)
+#' fit <- stpm2(Surv(time, status) ~ age + trt, data = d, df = 3)
+#' res <- simulate_residuals(fit, nsim = 0, nrand = 5, seed = 1)
+#' tv <- check_tvc(res, vars = "trt")
+#' tv
+#' plot(tv)
+#' }
 #' @export
 check_tvc <- function(res, vars = NULL, df = 1) {
   stopifnot(inherits(res, "survres"))
@@ -370,6 +388,16 @@ typical_row <- function(d) {
 #' @param vars Continuous covariates to check; default every numeric
 #'   covariate with more than 5 distinct values.
 #' @param df Degrees of freedom of the alternative spline.
+#' @examples
+#' \donttest{
+#' library(rstpm2)
+#' d <- sim_cohort(200, seed = 1)
+#' fit <- stpm2(Surv(time, status) ~ age + trt, data = d, df = 3)
+#' res <- simulate_residuals(fit, nsim = 0, nrand = 5, seed = 1)
+#' ff <- check_functional_form(res)
+#' ff
+#' plot(ff)
+#' }
 #' @export
 check_functional_form <- function(res, vars = NULL, df = 3) {
   stopifnot(inherits(res, "survres"))
@@ -466,6 +494,16 @@ plot.sd_form <- function(x, ...) {
 #' @inheritParams test_uniformity
 #' @param max_df Largest baseline df to try.
 #' @param bands Number of time bands for the observed/expected check.
+#' @examples
+#' \donttest{
+#' library(rstpm2)
+#' d <- sim_cohort(200, seed = 1)
+#' fit <- stpm2(Surv(time, status) ~ age + trt, data = d, df = 3)
+#' res <- simulate_residuals(fit, nsim = 0, nrand = 5, seed = 1)
+#' b <- check_baseline(res, max_df = 4)
+#' b
+#' plot(b)
+#' }
 #' @export
 check_baseline <- function(res, max_df = 6, bands = 6) {
   stopifnot(inherits(res, "survres"))
@@ -579,6 +617,14 @@ plot.sd_baseline <- function(x, ...) {
 #' @param max_clusters Frailty fits: most clusters to refit.
 #' @param parallel Frailty fits: run the refits in parallel, as in [simulate_residuals()].
 #' @param progress Frailty fits: print refit progress.
+#' @examples
+#' library(rstpm2)
+#' d <- sim_cohort(200, seed = 1)
+#' fit <- stpm2(Surv(time, status) ~ age + trt, data = d, df = 3)
+#' res <- simulate_residuals(fit, nsim = 0, nrand = 5, seed = 1)
+#' inf <- influence_survres(res)
+#' inf
+#' plot(inf)
 #' @export
 influence_survres <- function(res, exact = 0, max_clusters = 30, parallel = FALSE,
                               progress = interactive()) {

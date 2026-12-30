@@ -25,3 +25,10 @@ individual-level gamma frailty (each subject its own cluster), whose
 variance is identifiable in a parametric model. The test is on the
 boundary, so its p-value is half the chi-square(1) tail.
 }
+\examples{
+library(rstpm2)
+d <- sim_cohort(200, seed = 1)
+fit <- stpm2(Surv(time, status) ~ age + trt, data = d, df = 3)
+res <- simulate_residuals(fit, nsim = 0, nrand = 5, seed = 1)
+test_heterogeneity(res, cluster = "hospital")
+}

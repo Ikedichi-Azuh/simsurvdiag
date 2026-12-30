@@ -22,3 +22,12 @@ time band. Expected events for a row in band [a, b) are
 band. Each cell gets an O/E ratio with an exact Poisson test; the global
 statistic sums \eqn{(O - E)^2 / E} over cells.
 }
+\examples{
+library(rstpm2)
+d <- sim_cohort(200, seed = 1)
+fit <- stpm2(Surv(time, status) ~ age + trt, data = d, df = 3)
+res <- simulate_residuals(fit, nsim = 0, nrand = 5, seed = 1)
+ch <- calibrate_cumhaz(res)
+ch
+plot(ch)
+}

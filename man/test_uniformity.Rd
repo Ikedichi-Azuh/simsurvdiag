@@ -25,3 +25,10 @@ Without refitting the tests are slightly conservative, because plugging in
 estimated parameters makes residuals fit better than they would under the
 true parameters.
 }
+\examples{
+library(rstpm2)
+d <- sim_cohort(200, seed = 1)
+fit <- stpm2(Surv(time, status) ~ age + trt, data = d, df = 3)
+res <- simulate_residuals(fit, nsim = 0, nrand = 5, seed = 1)
+test_uniformity(res)
+}

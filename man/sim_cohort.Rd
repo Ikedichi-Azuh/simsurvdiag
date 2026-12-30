@@ -70,3 +70,7 @@ treated subjects (so \eqn{\delta \ne 0} gives a non-proportional treatment
 effect), and \eqn{z} is a gamma frailty shared by subjects in the same
 hospital. Each argument that plants a fault defaults to "no fault".
 }
+\examples{
+d <- sim_cohort(100, seed = 1)
+head(d)
+}

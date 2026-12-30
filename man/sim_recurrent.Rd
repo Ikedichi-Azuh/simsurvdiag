@@ -45,3 +45,7 @@ calendar timescale with Weibull baseline cumulative hazard
 Returned in counting-process form, one row per interval between events,
 for \code{stpm2(Surv(start, stop, event) ~ ..., cluster = "id", recurrent = TRUE)}.
 }
+\examples{
+d <- sim_recurrent(20, seed = 1)
+head(d)
+}

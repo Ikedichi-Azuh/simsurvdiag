@@ -29,6 +29,9 @@
 #' @param seed Optional seed.
 #' @return A data frame with `id`, `hospital`, `entry_date`, `x`, `y`,
 #'   `age`, `trt`, `time`, `status`.
+#' @examples
+#' d <- sim_cohort(100, seed = 1)
+#' head(d)
 #' @export
 sim_cohort <- function(n = 500, lambda = 0.1, gamma = 1.2, beta_age = 0.4, beta_age2 = 0,
                        beta_trt = -0.5, delta_trt = 0, frailty_var = 0,
@@ -86,6 +89,9 @@ sim_cohort <- function(n = 500, lambda = 0.1, gamma = 1.2, beta_age = 0.4, beta_
 #' @param seed Optional seed.
 #' @return A data frame with `id`, `age`, `trt`, `start`, `stop`, `event`
 #'   and `enum` (interval number).
+#' @examples
+#' d <- sim_recurrent(20, seed = 1)
+#' head(d)
 #' @export
 sim_recurrent <- function(n = 300, lambda = 0.5, gamma = 1.2, beta_age = 0.3, beta_age2 = 0,
                           beta_trt = -0.5, frailty_var = 0.5,

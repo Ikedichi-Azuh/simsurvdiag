@@ -269,6 +269,15 @@ event_history <- function(res) {
 #' points to a frailty variance or distribution that does not match the data.
 #'
 #' @inheritParams test_uniformity
+#' @examples
+#' library(rstpm2)
+#' d <- sim_recurrent(60, seed = 1)
+#' fit <- stpm2(Surv(start, stop, event) ~ age + trt, data = d, df = 3,
+#'              cluster = d$id, RandDist = "Gamma", recurrent = TRUE)
+#' res <- simulate_residuals(fit, nsim = 0, nrand = 5, seed = 1)
+#' ed <- check_event_dependence(res)
+#' ed
+#' plot(ed)
 #' @export
 check_event_dependence <- function(res) {
   stopifnot(inherits(res, "survres"))

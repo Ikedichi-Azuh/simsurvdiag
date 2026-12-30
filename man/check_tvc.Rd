@@ -27,3 +27,14 @@ Complements \code{\link[=test_ph]{test_ph()}}: that test says whether any depart
 this shows its shape and size and how many \code{tvc} degrees of freedom it
 needs.
 }
+\examples{
+\donttest{
+library(rstpm2)
+d <- sim_cohort(200, seed = 1)
+fit <- stpm2(Surv(time, status) ~ age + trt, data = d, df = 3)
+res <- simulate_residuals(fit, nsim = 0, nrand = 5, seed = 1)
+tv <- check_tvc(res, vars = "trt")
+tv
+plot(tv)
+}
+}

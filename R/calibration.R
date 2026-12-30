@@ -36,6 +36,14 @@ default_horizons <- function(res) {
 #' @param df Spline degrees of freedom for the smooth calibration curve.
 #' @return An `sd_test` object; `$extra` holds the curves and grouped data
 #'   for plotting with `plot()`.
+#' @examples
+#' library(rstpm2)
+#' d <- sim_cohort(200, seed = 1)
+#' fit <- stpm2(Surv(time, status) ~ age + trt, data = d, df = 3)
+#' res <- simulate_residuals(fit, nsim = 0, nrand = 5, seed = 1)
+#' cs <- calibrate_survival(res)
+#' cs
+#' plot(cs)
 #' @export
 calibrate_survival <- function(res, times = NULL, groups = 10, df = 3) {
   stopifnot(inherits(res, "survres"))
@@ -124,6 +132,14 @@ plot.sd_calibration <- function(x, ...) {
 #' @param groups Number of risk groups (by the fitted risk score).
 #' @param bands Number of time bands (quantiles of event times) or a vector
 #'   of cut points.
+#' @examples
+#' library(rstpm2)
+#' d <- sim_cohort(200, seed = 1)
+#' fit <- stpm2(Surv(time, status) ~ age + trt, data = d, df = 3)
+#' res <- simulate_residuals(fit, nsim = 0, nrand = 5, seed = 1)
+#' ch <- calibrate_cumhaz(res)
+#' ch
+#' plot(ch)
 #' @export
 calibrate_cumhaz <- function(res, groups = 5, bands = 4) {
   stopifnot(inherits(res, "survres"))
@@ -236,6 +252,12 @@ plot.sd_cumhaz <- function(x, ...) {
 #' @param horizon Time at which risk is ranked; default the median event time.
 #' @param tau Truncation time for Uno's C; default the 90th percentile of
 #'   observed times.
+#' @examples
+#' library(rstpm2)
+#' d <- sim_cohort(200, seed = 1)
+#' fit <- stpm2(Surv(time, status) ~ age + trt, data = d, df = 3)
+#' res <- simulate_residuals(fit, nsim = 0, nrand = 5, seed = 1)
+#' concordance_index(res)
 #' @export
 concordance_index <- function(res, horizon = NULL, tau = NULL) {
   stopifnot(inherits(res, "survres"))

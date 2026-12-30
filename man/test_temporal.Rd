@@ -26,3 +26,12 @@ permuting their order. A Durbin-Watson value below 2 means neighbouring subjects
 calendar time have similar residuals, for example from an unmodelled
 calendar trend or epidemic waves.
 }
+\examples{
+library(rstpm2)
+d <- sim_cohort(200, seed = 1)
+fit <- stpm2(Surv(time, status) ~ age + trt, data = d, df = 3)
+res <- simulate_residuals(fit, nsim = 0, nrand = 5, seed = 1)
+tt <- test_temporal(res, time = "entry_date", nperm = 99)
+tt
+plot(tt)
+}

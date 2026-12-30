@@ -23,3 +23,14 @@ which should be flat or linear when the linear form is right. The
 randomized residuals' quartiles against the covariate are tested for
 curvature by quantile regression when quantreg is installed.
 }
+\examples{
+\donttest{
+library(rstpm2)
+d <- sim_cohort(200, seed = 1)
+fit <- stpm2(Surv(time, status) ~ age + trt, data = d, df = 3)
+res <- simulate_residuals(fit, nsim = 0, nrand = 5, seed = 1)
+ff <- check_functional_form(res)
+ff
+plot(ff)
+}
+}

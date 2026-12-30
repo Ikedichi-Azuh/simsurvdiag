@@ -106,6 +106,14 @@ subject_OE <- function(res) {
 #' @param cluster Cluster identifier: a column name of the fitting data or a
 #'   vector with one value per subject or per row. Defaults to the frailty
 #'   fit's cluster.
+#' @examples
+#' library(rstpm2)
+#' d <- sim_cohort(200, seed = 1)
+#' fit <- stpm2(Surv(time, status) ~ age + trt, data = d, df = 3)
+#' res <- simulate_residuals(fit, nsim = 0, nrand = 5, seed = 1)
+#' tc <- test_cluster(res, cluster = "hospital")
+#' tc
+#' plot(tc)
 #' @export
 test_cluster <- function(res, cluster = NULL) {
   stopifnot(inherits(res, "survres"))
@@ -192,6 +200,12 @@ plot.sd_cluster <- function(x, ...) {
 #'
 #' @inheritParams test_cluster
 #' @param cluster Optional cluster identifier (column name or vector).
+#' @examples
+#' library(rstpm2)
+#' d <- sim_cohort(200, seed = 1)
+#' fit <- stpm2(Surv(time, status) ~ age + trt, data = d, df = 3)
+#' res <- simulate_residuals(fit, nsim = 0, nrand = 5, seed = 1)
+#' test_heterogeneity(res, cluster = "hospital")
 #' @export
 test_heterogeneity <- function(res, cluster = NULL) {
   stopifnot(inherits(res, "survres"))
@@ -251,6 +265,15 @@ test_heterogeneity <- function(res, cluster = NULL) {
 #'
 #' @inheritParams test_uniformity
 #' @param nsim Number of simulated data sets.
+#' @examples
+#' \donttest{
+#' library(rstpm2)
+#' d <- sim_cohort(300, seed = 1, frailty_var = 0.5, n_hospital = 10)
+#' d$hosp <- as.integer(factor(d$hospital))
+#' fit <- stpm2(Surv(time, status) ~ age + trt, data = d, df = 3, cluster = d$hosp, RandDist = "Gamma")
+#' res <- simulate_residuals(fit, nsim = 0, nrand = 5, seed = 1)
+#' check_frailty(res)
+#' }
 #' @export
 check_frailty <- function(res, nsim = 99) {
   stopifnot(inherits(res, "survres"))
@@ -348,6 +371,14 @@ plot.sd_frailty <- function(x, ...) {
 #'   with one value per subject or per row.
 #' @param nperm Number of permutations.
 #' @param df Degrees of freedom of the natural spline for the calendar trend.
+#' @examples
+#' library(rstpm2)
+#' d <- sim_cohort(200, seed = 1)
+#' fit <- stpm2(Surv(time, status) ~ age + trt, data = d, df = 3)
+#' res <- simulate_residuals(fit, nsim = 0, nrand = 5, seed = 1)
+#' tt <- test_temporal(res, time = "entry_date", nperm = 99)
+#' tt
+#' plot(tt)
 #' @export
 test_temporal <- function(res, time, nperm = 999, df = 4) {
   stopifnot(inherits(res, "survres"))
@@ -424,6 +455,14 @@ plot.sd_temporal <- function(x, lag.max = 20, ...) {
 #' @param W Optional spatial weights matrix over the distinct locations (in
 #'   the order of first appearance), replacing inverse-distance weights.
 #' @param nperm Number of permutations.
+#' @examples
+#' library(rstpm2)
+#' d <- sim_cohort(200, seed = 1)
+#' fit <- stpm2(Surv(time, status) ~ age + trt, data = d, df = 3)
+#' res <- simulate_residuals(fit, nsim = 0, nrand = 5, seed = 1)
+#' sp <- test_spatial(res, coords = d[, c("x", "y")], nperm = 99)
+#' sp
+#' plot(sp)
 #' @export
 test_spatial <- function(res, coords, W = NULL, nperm = 999) {
   stopifnot(inherits(res, "survres"))

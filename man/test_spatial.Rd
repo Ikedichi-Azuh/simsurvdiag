@@ -25,3 +25,12 @@ residuals and shows the residual semivariogram against its permutation
 band: a semivariogram rising with distance means nearby subjects have
 more similar residuals than distant ones.
 }
+\examples{
+library(rstpm2)
+d <- sim_cohort(200, seed = 1)
+fit <- stpm2(Surv(time, status) ~ age + trt, data = d, df = 3)
+res <- simulate_residuals(fit, nsim = 0, nrand = 5, seed = 1)
+sp <- test_spatial(res, coords = d[, c("x", "y")], nperm = 99)
+sp
+plot(sp)
+}

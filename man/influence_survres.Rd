@@ -45,3 +45,12 @@ event counts first) are not refitted.
 For recurrent-event fits without a frailty, influence is summed per
 subject.
 }
+\examples{
+library(rstpm2)
+d <- sim_cohort(200, seed = 1)
+fit <- stpm2(Surv(time, status) ~ age + trt, data = d, df = 3)
+res <- simulate_residuals(fit, nsim = 0, nrand = 5, seed = 1)
+inf <- influence_survres(res)
+inf
+plot(inf)
+}

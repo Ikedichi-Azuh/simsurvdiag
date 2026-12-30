@@ -21,3 +21,10 @@ risk ranking is the predicted failure probability at \code{horizon}, which
 equals ranking by the linear predictor for proportional hazards fits and
 stays well defined when hazard ratios change over time.
 }
+\examples{
+library(rstpm2)
+d <- sim_cohort(200, seed = 1)
+fit <- stpm2(Surv(time, status) ~ age + trt, data = d, df = 3)
+res <- simulate_residuals(fit, nsim = 0, nrand = 5, seed = 1)
+concordance_index(res)
+}

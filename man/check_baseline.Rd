@@ -20,3 +20,14 @@ sample size), marking the fitted df. Then compares observed with expected
 events over time bands pooled across covariates, the direct check that
 the baseline shape matches the data over time.
 }
+\examples{
+\donttest{
+library(rstpm2)
+d <- sim_cohort(200, seed = 1)
+fit <- stpm2(Surv(time, status) ~ age + trt, data = d, df = 3)
+res <- simulate_residuals(fit, nsim = 0, nrand = 5, seed = 1)
+b <- check_baseline(res, max_df = 4)
+b
+plot(b)
+}
+}

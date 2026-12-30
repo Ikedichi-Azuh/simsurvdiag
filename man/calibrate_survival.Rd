@@ -31,3 +31,12 @@ Kaplan-Meier failure probability of each group is compared with its mean
 prediction, and the standardized squared differences are summed
 (chi-square with \code{groups} degrees of freedom; D'Agostino-Nam type).
 }
+\examples{
+library(rstpm2)
+d <- sim_cohort(200, seed = 1)
+fit <- stpm2(Surv(time, status) ~ age + trt, data = d, df = 3)
+res <- simulate_residuals(fit, nsim = 0, nrand = 5, seed = 1)
+cs <- calibrate_survival(res)
+cs
+plot(cs)
+}

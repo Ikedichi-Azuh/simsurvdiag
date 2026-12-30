@@ -25,3 +25,10 @@ The global test counts randomized residuals outside
 \eqn{(\alpha/2, 1 - \alpha/2)}, which is Binomial(n, alpha) under the
 model (the DHARMa outlier test with alpha = 2/(nsim + 1)).
 }
+\examples{
+library(rstpm2)
+d <- sim_cohort(200, seed = 1)
+fit <- stpm2(Surv(time, status) ~ age + trt, data = d, df = 3)
+res <- simulate_residuals(fit, nsim = 0, nrand = 5, seed = 1)
+test_outliers(res)
+}

@@ -33,3 +33,12 @@ the dependence. When the \code{survres} object holds refitted simulations
 parametric bootstrap distribution; otherwise to chi-square and F
 approximations.
 }
+\examples{
+library(rstpm2)
+d <- sim_cohort(200, seed = 1)
+fit <- stpm2(Surv(time, status) ~ age + trt, data = d, df = 3)
+res <- simulate_residuals(fit, nsim = 0, nrand = 5, seed = 1)
+tc <- test_cluster(res, cluster = "hospital")
+tc
+plot(tc)
+}
