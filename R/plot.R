@@ -49,7 +49,10 @@
 #'   residuals.
 #' * `"mcf"` (recurrent events, replaces `"km"`): the observed mean
 #'   cumulative number of events per subject (Nelson-Aalen) against the
-#'   model's expected curve. For recurrent events each row (gap between
+#'   model's expected curve. The shaded band is a pointwise 95% band for the
+#'   observed curve from the Lawless-Nadeau robust variance, which treats
+#'   subjects as independent and so includes frailty variation; a model
+#'   curve outside it indicates lack of fit over time. For recurrent events each row (gap between
 #'   events) has its own residual, conditional on the subject's history.
 #'
 #' @param x A `survres` object.

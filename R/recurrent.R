@@ -150,11 +150,11 @@ simulate_recurrent <- function(fit, dat, resp, subj, grid) {
 
 ## Observed against expected mean cumulative number of events over time.
 ## Expected: the risk-set average of the model's marginal rate.
-plot_mcf <- function(res, npts = 100, ...) {
+plot_mcf <- function(res, npts = 100, level = 0.95, ...) {
   resp <- res$row_response
   fit <- res$fit
   dat <- res$data
-  sf <- survival::survfit(survival::Surv(resp$t0, resp$time, resp$status) ~ 1)
+  obs <- mcf_band(resp, res$subject, level)
   fp <- frailty_par(fit)
   mz <- if (is.null(fp)) 1 else if (fp$dist == "Gamma") 1 else exp(fp$theta / 2)
   tt <- seq(0, max(resp$time), length.out = npts + 1)
@@ -168,13 +168,63 @@ plot_mcf <- function(res, npts = 100, ...) {
     mz * mean(Hgrid[at, j + 1] - Hgrid[at, j])
   }, numeric(1))
   ex <- c(0, cumsum(inc))
-  graphics::plot(sf$time, sf$cumhaz, type = "s", ylim = range(c(0, sf$cumhaz, ex)),
+  yl <- range(c(0, obs$mcf, ex, if (!is.null(obs$hi)) obs$hi[is.finite(obs$hi)]))
+  graphics::plot(c(0, obs$time), c(0, obs$mcf), type = "n", ylim = yl,
                  xlab = "Time", ylab = "Mean cumulative number of events",
                  main = "Events over time: observed vs model", ...)
+  if (!is.null(obs$lo)) {
+    tt2 <- c(0, obs$time)
+    xs <- rep(tt2, each = 2)[-1]
+    lo <- rep(c(0, obs$lo), each = 2)[-(2 * length(tt2))]
+    hi <- rep(c(0, obs$hi), each = 2)[-(2 * length(tt2))]
+    graphics::polygon(c(xs, rev(xs)), c(lo, rev(hi)), col = grDevices::adjustcolor("grey60", 0.35), border = NA)
+  }
+  graphics::lines(c(0, obs$time), c(0, obs$mcf), type = "s")
   graphics::lines(tt, ex, col = "#1f6fb4", lwd = 2)
-  graphics::legend("topleft", bty = "n", cex = 0.8, lty = 1, lwd = c(1, 2), col = c("black", "#1f6fb4"),
-                   legend = c("Observed (Nelson-Aalen)", "Model"))
-  invisible(data.frame(time = tt, expected = ex))
+  graphics::legend("topleft", bty = "n", cex = 0.8, lty = c(1, NA, 1), lwd = c(1, NA, 2), pch = c(NA, 15, NA),
+                   pt.cex = 1.8, col = c("black", grDevices::adjustcolor("grey60", 0.35), "#1f6fb4"),
+                   legend = c("Observed (Nelson-Aalen)", sprintf("%.0f%% band (robust, per subject)", 100 * level), "Model"))
+  invisible(list(observed = obs, expected = data.frame(time = tt, expected = ex)))
+}
+
+## Observed mean cumulative function (Nelson-Aalen) with the Lawless-Nadeau
+## (1995) robust variance, which treats subjects as independent and allows
+## any dependence between one subject's events, frailty included. The band
+## is pointwise and log-transformed.
+mcf_band <- function(resp, subj, level = 0.95) {
+  ut <- sort(unique(resp$time[resp$status == 1]))
+  J <- length(ut)
+  if (!J) return(list(time = 0, mcf = 0))
+  g <- match(subj, unique(subj)); G <- max(g)
+  lo <- findInterval(resp$t0, ut) + 1L
+  hi <- findInterval(resp$time, ut)
+  keep <- hi >= lo
+  Y <- tabulate(unlist(Map(seq.int, lo[keep], hi[keep])), J)
+  d <- tabulate(match(resp$time[resp$status == 1], ut), J)
+  dmu <- d / pmax(Y, 1)
+  mcf <- cumsum(dmu)
+  out <- list(time = ut, mcf = mcf)
+  if (as.numeric(G) * J > 5e7) return(out)
+  ## per subject: S_i(t) = sum over event times <= t of
+  ##   (dN_i - Y_i * dmu) / Y, built with difference arrays over row ranges
+  D <- matrix(0, G, J + 1)
+  w <- dmu / pmax(Y, 1)
+  rr <- which(keep)
+  for (k in rr) { D[g[k], lo[k]] <- D[g[k], lo[k]] + 1; D[g[k], hi[k] + 1] <- D[g[k], hi[k] + 1] - 1 }
+  Yi <- t(apply(D[, seq_len(J), drop = FALSE], 1, cumsum))
+  if (G == 1) Yi <- matrix(Yi, 1)
+  E <- matrix(0, G, J)
+  ev <- which(resp$status == 1)
+  ej <- match(resp$time[ev], ut)
+  for (k in seq_along(ev)) E[g[ev[k]], ej[k]] <- E[g[ev[k]], ej[k]] + 1 / max(Y[ej[k]], 1)
+  inc <- E - sweep(Yi, 2, w, "*")
+  S <- t(apply(inc, 1, cumsum))
+  if (G == 1) S <- matrix(S, 1)
+  se <- sqrt(colSums(S^2))
+  z <- stats::qnorm(1 - (1 - level) / 2)
+  out$lo <- ifelse(mcf > 0, mcf * exp(-z * se / pmax(mcf, 1e-12)), 0)
+  out$hi <- ifelse(mcf > 0, mcf * exp(z * se / pmax(mcf, 1e-12)), 0)
+  out
 }
 
 ## Time since the subject's previous event (or since its first entry when
