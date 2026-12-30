@@ -84,15 +84,19 @@ form_frailty <- function(res, vars, df) {
     pq <- NA_real_
     if (requireNamespace("quantreg", quietly = TRUE))
       pq <- cauchy_combine(vapply(c(0.25, 0.5, 0.75), function(tau) curvature_p(res$r[, 1], z, tau), numeric(1)))
+    ## few clusters: Hotelling-type small-sample correction, F(df, G - df)
+    pv <- if (is.na(w)) NA_real_ else if (G > df + 1) {
+      stats::pf(w * (G - df) / (df * (G - 1)), df, G - df, lower.tail = FALSE)
+    } else NA_real_
     data.frame(term = v, df = df, Wald = w,
-               p.value = if (is.na(w)) NA_real_ else stats::pchisq(w, df, lower.tail = FALSE),
+               p.value = pv,
                quantile_curvature_p = pq)
   })
   tab <- do.call(rbind, rows)
   out <- new_sd_test("Functional form (diagnostic 7)", tab, cauchy_combine(tab$p.value),
                      details = list(note = c(
                        sprintf("Martingale residuals (expected events given each cluster's frailty) on a natural spline with %d df;", df),
-                       sprintf("Wald test robust to clustering (%d clusters). A small p-value means the covariate's shape is off.",
+                       sprintf("Wald test robust to clustering (%d clusters, small-sample F correction). A small p-value means the covariate's shape is off.",
                                nlevels(cl)))),
                      extra = list())
   out$res <- res
