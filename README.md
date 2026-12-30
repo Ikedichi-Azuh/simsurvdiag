@@ -174,7 +174,9 @@ every plot (including the semivariogram), and the fixed model. Install with
 
 ## Worked example
 
-[**All 17 diagnostics, step by step**](examples/all_17_diagnostics.md) runs
+[**All 17 diagnostics, step by step**](examples/all_17_diagnostics.ipynb)
+(notebook; also as [Markdown](examples/all_17_diagnostics.md) and as
+[R Markdown](examples/all_17_diagnostics.Rmd) to run yourself) runs
 every diagnostic on simulated data (correct models and planted problems),
 on frailty and recurrent-event fits, and on two real data sets, with the
 code, output and plots together.
