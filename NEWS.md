@@ -1,3 +1,10 @@
+# simsurvdiag 0.1.1
+
+* Survival calibration plots use square panels.
+* The event-dependence plot uses the full width when only the number of
+  previous events can be tested.
+* Worked example in `examples/` as a notebook, Markdown and R Markdown.
+
 # simsurvdiag 0.1.0
 
 * First release with real maintainer details. Examples on every help page,

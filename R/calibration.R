@@ -98,10 +98,9 @@ calibrate_survival <- function(res, times = NULL, groups = 10, df = 3) {
 #' @export
 plot.sd_calibration <- function(x, ...) {
   tt <- unique(x$table$time)
-  if (length(tt) > 1) {
-    op <- graphics::par(mfrow = c(1, length(tt)), mar = c(4, 4, 2.5, 1))
-    on.exit(graphics::par(op))
-  }
+  ## square panels: predicted and observed share the same scale
+  op <- graphics::par(mfrow = c(1, length(tt)), mar = c(4, 4, 2.5, 1), pty = "s")
+  on.exit(graphics::par(op))
   for (t in tt) {
     cv <- x$extra$curves[x$extra$curves$time == t, ]
     gk <- x$extra$grouped[x$extra$grouped$time == t, ]

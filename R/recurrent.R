@@ -321,10 +321,12 @@ check_event_dependence <- function(res) {
 
 #' @export
 plot.sd_eventdep <- function(x, ...) {
-  op <- graphics::par(mfrow = c(1, 2), mar = c(4, 4, 2.5, 1))
-  on.exit(graphics::par(op))
   h <- x$extra
-  if (length(unique(round(h$since[!h$first], 8))) > 2)
+  both <- length(unique(round(h$since[!h$first], 8))) > 2
+  ## one panel when time since the last event cannot be tested
+  op <- graphics::par(mfrow = c(1, if (both) 2 else 1), mar = c(4, 4, 2.5, 1))
+  on.exit(graphics::par(op))
+  if (both)
     plot_resid_vs(x$res, covariate = log1p(h$since), xlab = "log(1 + time since previous event)", ...)
   plot_resid_vs(x$res, covariate = h$nprev, xlab = "Number of previous events", ...)
   invisible(x)

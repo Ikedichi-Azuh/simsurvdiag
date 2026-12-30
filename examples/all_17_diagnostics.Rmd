@@ -235,7 +235,7 @@ plot(planted_results[["6"]])
 
 Survival calibration: predicted against observed survival by risk group.
 
-```{r plot-calib}
+```{r plot-calib, fig.width = 12, fig.height = 4.4}
 plot(planted_results[["4"]])
 ```
 
@@ -345,7 +345,7 @@ edD
 Flagged. In the plot, the median residual dips below its band after the
 first few events: there, events come sooner than the model expects.
 
-```{r recurrent-dep-plot, fig.width = 5}
+```{r recurrent-dep-plot, fig.width = 9, fig.height = 5}
 plot(edD)
 ```
 

@@ -1,6 +1,6 @@
 Package: simsurvdiag
 Title: Simulation-Based Residual Diagnostics for Censored Survival Models
-Version: 0.1.0
+Version: 0.1.1
 Authors@R: person("Ikedichi Edward", "Azuh", role = c("aut", "cre"), email = "ikedichiazuh@gmail.com")
 Description: Diagnostics for censored time-to-event models fitted with
     'rstpm2' (Royston-Parmar flexible parametric models and generalized
